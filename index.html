@@ -5,16 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>CU BUS</title>
     <link rel="icon" type="image/svg+xml" href="icon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="vendor/tw.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet"></noscript>
     <link rel="manifest" href="manifest.json">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="apple-touch-icon" href="icons/icon-180.png">
-    <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-    <script src="vendor/leaflet/leaflet.js">
-    </script>
     <script>
         const SETTINGS_KEY = 'cuhk_bus_vibe_settings';
         const CACHE_UPDATE_KEY = 'cuhk_bus_cache_updated';
@@ -143,7 +143,6 @@
             min-height: min-content;
             backdrop-filter: blur(6px);
             -webkit-backdrop-filter: blur(6px);
-            will-change: transform;
         }
         .info-pill:active {
             transform: scale(0.985);
@@ -609,7 +608,7 @@
     </div>
 
     <script>
-        let db = { stops: [], stopMap: {}, arrivals: [], route_times: [], routes: [], segments: [], segmentsByRoute: {} };
+        let db = { stops: [], stopMap: {}, arrivals: [], route_times: [], routes: [], routeMap: {}, segments: [], segmentsByRoute: {} };
         const urlParams = new URLSearchParams(window.location.search);
         let mockTime = urlParams.get('time');
 
@@ -619,7 +618,9 @@
         let fetchController = null;
         let lastCheckedDay = new Date().getDay();
         let userPos = null;
+        let userPosAt = 0;
         let lastUserPos = null;
+        let geoInFlight = false;
         let refreshTimer = 0;
         const REFRESH_INTERVAL = 30;
         let activeRouteId = null;
@@ -739,6 +740,13 @@
 
         function t(key) { return i18n[lang]?.[key] || key; }
         const ariaRouteDetails = (id) => lang === 'zh' ? `路線 ${id} 詳情` : `Route ${id} details`;
+        const clockFmt = new Intl.DateTimeFormat('zh-HK', { hour: '2-digit', minute: '2-digit', second: '2-digit',
+            hour12: false });
+        const hmFmt = new Intl.DateTimeFormat('zh-HK', { hour: '2-digit', minute: '2-digit', hour12: false });
+        const dateFmts = {
+            zh: new Intl.DateTimeFormat('zh-HK', { weekday: 'short', day: 'numeric', month: 'short' }),
+            en: new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+        };
 
         function getDistanceFromLatLonInKm(lat1, lon1, lat2, lon2) {
             const R = 6371;
@@ -856,7 +864,6 @@
                 const currentMins = nowDate.getHours() * 60 + nowDate.getMinutes();
                 const isSaturday = nowDate.getDay() === 6;
                 const arrivals = [];
-                const stopMap = db.stopMap;
 
                 const segmentsByRoute = Object.keys(db.segmentsByRoute).length > 0 ?
                     db.segmentsByRoute :
@@ -886,6 +893,7 @@
                     if (!Array.isArray(depMins)) depMins = [];
                     depMins = depMins.map(Number).filter(m => !isNaN(m));
 
+                    const routeSegments = segmentsByRoute[route.id] || [];
                     const startHour = Math.floor(openMins / 60);
                     const endHour = Math.floor(closeMins / 60);
 
@@ -894,7 +902,6 @@
                             const tripStartMins = h * 60 + m;
                             if (tripStartMins < openMins || tripStartMins > closeMins) return;
 
-                            const routeSegments = segmentsByRoute[route.id] || [];
                             const originId = routeSegments[0]?.from_stop_id;
                             if (originId) {
                                 let originDiff = tripStartMins - currentMins;
@@ -907,14 +914,9 @@
                                     const arrM = tripStartMins % 60;
                                     const timeStr =
                                         `${String(arrH).padStart(2, '0')}:${String(arrM).padStart(2, '0')}`;
-                                    const originStop = stopMap[originId];
                                     arrivals.push({
                                         route_id: route.id,
-                                        route_name: lang === 'zh' ? route.name_zh : route
-                                            .name_en,
                                         stop_id: originId,
-                                        stop_name: originStop ? (lang === 'zh' ? originStop
-                                            .name_zh : originStop.name_en) : originId,
                                         arrival_time: timeStr,
                                         day_type: route.operating_day_type,
                                         order_seq: tripStartMins,
@@ -936,14 +938,9 @@
                                     const arrM = arrivalMins % 60;
                                     const timeStr =
                                         `${String(arrH).padStart(2, '0')}:${String(arrM).padStart(2, '0')}`;
-                                    const targetStop = stopMap[seg.to_stop_id];
                                     arrivals.push({
                                         route_id: route.id,
-                                        route_name: lang === 'zh' ? route.name_zh : route
-                                            .name_en,
                                         stop_id: seg.to_stop_id,
-                                        stop_name: targetStop ? (lang === 'zh' ? targetStop
-                                            .name_zh : targetStop.name_en) : seg.to_stop_id,
                                         arrival_time: timeStr,
                                         day_type: route.operating_day_type,
                                         order_seq: arrivalMins,
@@ -957,6 +954,28 @@
                 return arrivals.sort((a, b) => a.order_seq - b.order_seq);
             }
         };
+
+        let arrivalsSig = null;
+
+        function computeArrivalsSig(now) {
+            return [
+                now.getHours() * 60 + now.getMinutes(),
+                now.getDay() === 6 ? 1 : 0,
+                showPastBuses ? 1 : 0,
+                testTime || '',
+                testDay === null ? '' : testDay,
+                mockTime || ''
+            ].join('|');
+        }
+
+        function recomputeArrivals() {
+            if (!db.routes || db.routes.length === 0) return;
+            const now = getNow();
+            const sig = computeArrivalsSig(now);
+            if (sig === arrivalsSig) return;
+            arrivalsSig = sig;
+            db.arrivals = ScheduleEngine.getArrivals(now) || [];
+        }
 
         function renderModeSelector() {
             const modes = ['weekday', 'nonteaching', 'sunday'];
@@ -998,20 +1017,22 @@
             const query = (document.getElementById('stop-search')?.value || '').toLowerCase();
             const container = document.getElementById('stop-grid');
             if (!container) return;
+            if (window.innerWidth < 768 && !isStopListOpen) return;
 
             const safeArrivals = db.arrivals || [];
 
             const stopRoutesMap = {};
             safeArrivals.forEach(arr => {
                 if (!stopRoutesMap[arr.stop_id]) stopRoutesMap[arr.stop_id] = new Set();
-                stopRoutesMap[arr.stop_id].add((arr.route_name || '').toLowerCase());
+                const route = db.routeMap[arr.route_id];
+                const routeName = route ? (lang === 'zh' ? route.name_zh : route.name_en) : arr.route_id;
+                stopRoutesMap[arr.stop_id].add(routeName.toLowerCase());
             });
 
             const busCounts = getBusCounts();
 
             let filteredStops = db.stops.filter(s => {
-                const nameMatch = s.name_zh.toLowerCase().includes(query) || s.name_en.toLowerCase().includes(
-                    query);
+                const nameMatch = s._searchName.includes(query);
                 const routeMatch = stopRoutesMap[s.id] && [...stopRoutesMap[s.id]].some(r => r.includes(query));
                 return nameMatch || routeMatch;
             });
@@ -1081,8 +1102,7 @@
                 }
             }
 
-            container.innerHTML = '';
-            container.appendChild(frag);
+            container.replaceChildren(frag);
         }
 
         function createStopItem(data) {
@@ -1173,8 +1193,7 @@
                 const stopName = sObj ? (lang === 'zh' ? sObj.name_zh : sObj.name_en) : point.stopId;
                 const diffSec = point.seconds - baseSeconds;
                 const pointDate = new Date(arrivalDate.getTime() + diffSec * 1000);
-                const timeStr = pointDate.toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit',
-                    hour12: false });
+                const timeStr = hmFmt.format(pointDate);
 
                 let state = 'future';
                 if (index < currentIndex) state = 'past';
@@ -1271,8 +1290,10 @@
             const newKeys = new Set();
             const frag = document.createDocumentFragment();
             filtered.forEach(bus => {
-                const routeMatch = bus.route_name.match(/^[0-9A-Z]+/i);
-                const routeDisp = routeMatch ? routeMatch[0] : bus.route_name.split(' ')[0];
+                const route = db.routeMap[bus.route_id];
+                const routeName = route ? (lang === 'zh' ? route.name_zh : route.name_en) : bus.route_id;
+                const routeMatch = routeName.match(/^[0-9A-Z]+/i);
+                const routeDisp = routeMatch ? routeMatch[0] : routeName.split(' ')[0];
                 const tripId = `${bus.route_id}-${bus.stop_id}-${bus.arrival_time}`;
                 newKeys.add(tripId);
 
@@ -1319,8 +1340,7 @@
                 }
             }
 
-            listDiv.innerHTML = '';
-            listDiv.appendChild(frag);
+            listDiv.replaceChildren(frag);
 
             if (expandedTripId && savedScrollTop > 0) {
                 requestAnimationFrame(() => {
@@ -1514,11 +1534,16 @@
                 db.segments.length === 0 ? fetchJson('route_segment.json') : Promise.resolve(null)
             ]).then(([stopRes, routeRes, segRes]) => {
                 if (stopRes) {
-                    db.stops = stopRes.map(s => ({ ...s, lng: s.lng ?? s.long ?? null }));
+                    db.stops = stopRes.map(s => ({ ...s, lng: s.lng ?? s.long ?? null,
+                        _searchName: `${s.name_zh || ''} ${s.name_en || ''}`.toLowerCase() }));
                     db.stopMap = {};
                     db.stops.forEach(s => db.stopMap[s.id] = s);
                 }
-                if (routeRes) db.routes = routeRes;
+                if (routeRes) {
+                    db.routes = routeRes;
+                    db.routeMap = {};
+                    db.routes.forEach(r => db.routeMap[r.id] = r);
+                }
                 if (segRes) {
                     db.segments = segRes;
                     db.segmentsByRoute = segRes.reduce((map, s) => {
@@ -1536,7 +1561,7 @@
                 }
 
                 db.route_times = ScheduleEngine.initRouteTimes();
-                db.arrivals = ScheduleEngine.getArrivals(getNow()) || [];
+                recomputeArrivals();
 
                 if (!currentStopId && db.stops.length > 0) {
                     currentStopId = db.stops[0].id;
@@ -1577,6 +1602,7 @@
             const triggerBtn = container?.previousElementSibling;
             if (isStopListOpen) {
                 container.classList.remove('hidden');
+                renderStopGrid();
                 requestAnimationFrame(() => container.classList.add('visible'));
                 document.body.classList.add('modal-open');
                 if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'true');
@@ -1611,16 +1637,12 @@
                 if (!silent) alert(t('noGpsSupport'));
                 return;
             }
-            updateLocatingStatus(true);
-            let gotFix = false;
+            if (geoInFlight) return;
+            geoInFlight = true;
 
-            const handleCoords = (position, isHighRes) => {
-                if (gotFix) return;
-                gotFix = true;
-                updateLocatingStatus(false);
-
-                const { latitude, longitude } = position.coords;
+            const applyNearest = (latitude, longitude, isHighRes) => {
                 userPos = { lat: latitude, lng: longitude };
+                userPosAt = Date.now();
 
                 let minDistance = Infinity,
                     nearestId = null;
@@ -1633,31 +1655,55 @@
                     }
                 });
 
-                if (nearestId) {
-                    if (autoSwitchStop) currentStopId = nearestId;
+                if (!nearestId) return;
+
+                if (autoSwitchStop && nearestId !== currentStopId) {
+                    currentStopId = nearestId;
                     renderAll(true);
-                    if (!silent && window.innerWidth < 768 && autoSwitchStop) toggleStopList(false);
-                    if (isHighRes && navigator.vibrate && autoSwitchStop) navigator.vibrate(50);
+                } else {
+                    renderStopGrid();
                 }
+                if (!silent && window.innerWidth < 768 && autoSwitchStop) toggleStopList(false);
+                if (isHighRes && navigator.vibrate && autoSwitchStop) navigator.vibrate(50);
             };
 
-            navigator.geolocation.getCurrentPosition(
-                pos => handleCoords(pos, false),
-                e => console.log('Low accuracy GPS failed', e),
-                { timeout: 3000, maximumAge: 60000, enableHighAccuracy: false }
-            );
-            navigator.geolocation.getCurrentPosition(
-                pos => handleCoords(pos, true),
-                err => {
-                    if (gotFix) {
-                        console.warn('High accuracy GPS failed', err);
-                    } else {
-                        if (!silent) alert(t('gpsError'));
+            const getPos = (options) => new Promise((resolve, reject) => {
+                navigator.geolocation.getCurrentPosition(resolve, reject, options);
+            });
+
+            let gotFix = false;
+            if (userPos && Date.now() - userPosAt < 30000) {
+                gotFix = true;
+                applyNearest(userPos.lat, userPos.lng, false);
+            } else {
+                updateLocatingStatus(true);
+            }
+
+            const tasks = [
+                getPos({ timeout: 4000, maximumAge: 30000, enableHighAccuracy: false })
+                    .then(pos => {
+                        gotFix = true;
                         updateLocatingStatus(false);
-                    }
-                },
-                { timeout: 10000, maximumAge: 0, enableHighAccuracy: true }
-            );
+                        applyNearest(pos.coords.latitude, pos.coords.longitude, false);
+                    }, e => console.log('Low accuracy GPS failed', e))
+            ];
+
+            if (!silent) {
+                tasks.push(getPos({ timeout: 10000, maximumAge: 30000, enableHighAccuracy: true })
+                    .then(pos => {
+                        gotFix = true;
+                        updateLocatingStatus(false);
+                        applyNearest(pos.coords.latitude, pos.coords.longitude, true);
+                    }, e => console.warn('High accuracy GPS failed', e)));
+            }
+
+            Promise.allSettled(tasks).then(() => {
+                geoInFlight = false;
+                if (!gotFix) {
+                    updateLocatingStatus(false);
+                    if (!silent) alert(t('gpsError'));
+                }
+            });
         }
 
         function changeMode(m) {
@@ -1799,9 +1845,6 @@
             const searchInput = document.getElementById('stop-search');
             if (searchInput) searchInput.placeholder = t('search');
             updateI18n();
-            if (db.routes.length > 0) {
-                db.arrivals = ScheduleEngine.getArrivals(getNow()) || [];
-            }
             renderAll(true);
             saveSettings();
             updateSettingsUI();
@@ -1819,7 +1862,7 @@
             saveSettings();
             updateSettingsUI();
             if (db.routes.length > 0) {
-                db.arrivals = ScheduleEngine.getArrivals(getNow());
+                recomputeArrivals();
                 processAndRender();
                 renderStopGrid();
             }
@@ -1987,6 +2030,27 @@
         let mapInstance = null;
         let mapMarkers = [];
         let tileLayer = null;
+        let leafletPromise = null;
+
+        function loadLeaflet() {
+            if (window.L) return Promise.resolve();
+            if (leafletPromise) return leafletPromise;
+            leafletPromise = new Promise((resolve, reject) => {
+                const css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = 'vendor/leaflet/leaflet.css';
+                document.head.appendChild(css);
+                const script = document.createElement('script');
+                script.src = 'vendor/leaflet/leaflet.js';
+                script.onload = () => resolve();
+                script.onerror = () => {
+                    leafletPromise = null;
+                    reject(new Error('Leaflet failed to load'));
+                };
+                document.head.appendChild(script);
+            });
+            return leafletPromise;
+        }
 
         const TILE_STYLES = {
             osm: {
@@ -2040,7 +2104,13 @@
             if (bounds.length) mapInstance.fitBounds(bounds, { padding: [40, 40] });
         }
 
-        function openMapView() {
+        async function openMapView() {
+            try {
+                await loadLeaflet();
+            } catch (e) {
+                console.error('[CU BUS] Map library load error:', e);
+                return;
+            }
             initMapView();
             const counts = getBusCounts();
             mapMarkers.forEach(({ stopId, marker }) => {
@@ -2153,7 +2223,7 @@
                     saveSettings();
                 }
             }
-            document.getElementById('current-time').innerText = now.toLocaleTimeString('zh-HK', { hour12: false });
+            document.getElementById('current-time').innerText = clockFmt.format(now);
             const timeEl = document.getElementById('current-time');
             const dateEl = document.getElementById('current-date');
             const isSimulated = !!(testTime || mockTime);
@@ -2164,8 +2234,7 @@
             const dateKey = now.toDateString() + '|' + lang;
             if (dateKey !== cachedDateKey) {
                 cachedDateKey = dateKey;
-                cachedDateString = now.toLocaleDateString(lang === 'zh' ? 'zh-HK' : 'en-GB', { weekday: 'short',
-                    day: 'numeric', month: 'short' }).toUpperCase();
+                cachedDateString = dateFmts[lang === 'zh' ? 'zh' : 'en'].format(now).toUpperCase();
                 dateEl.innerText = cachedDateString;
             }
         }

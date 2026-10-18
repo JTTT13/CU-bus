@@ -31,7 +31,7 @@ def export_table(query, output_name, json_fields=None):
 
         output_path = os.path.join(SCRIPT_DIR, f"{output_name}.json")
         with open(output_path, 'w', encoding='utf-8') as f:
-            json.dump(rows, f, ensure_ascii=False, indent=4)
+            json.dump(rows, f, ensure_ascii=False, separators=(',', ':'))
         print(f"✅ 已匯出 {output_name}.json (共 {len(rows)} 筆資料)")
     except sqlite3.OperationalError as e:
         print(f"❌ 匯出 {output_name} 時出錯: {e}")
@@ -64,7 +64,7 @@ def run_export():
 
     # 3. 匯出 route_segment.json (保持原樣)
     segment_query = """
-        SELECT id, route_id, from_stop_id, to_stop_id, expected_duration_sec 
+        SELECT route_id, from_stop_id, to_stop_id, expected_duration_sec 
         FROM route_segment
     """
     export_table(segment_query, "route_segment")

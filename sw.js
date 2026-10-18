@@ -57,7 +57,7 @@ self.addEventListener('fetch', e => {
             try {
                 const fresh = await fetch(req);
                 const c = await caches.open(CACHE);
-                c.put('./index.html', fresh.clone());
+                e.waitUntil(c.put('./index.html', fresh.clone()));
                 return fresh;
             } catch {
                 const cached = await caches.match('./index.html');
@@ -93,6 +93,22 @@ self.addEventListener('fetch', e => {
             } catch {
                 const placeholder = await caches.match('./vendor/placeholder-tile.png');
                 if (placeholder) return placeholder;
+                return new Response('', { status: 503 });
+            }
+        })());
+        return;
+    }
+
+    if (url.origin === self.location.origin && url.pathname.endsWith('.json')) {
+        e.respondWith((async () => {
+            const c = await caches.open(CACHE);
+            try {
+                const res = await fetch(req);
+                if (res && res.ok) await c.put(req, res.clone());
+                return res;
+            } catch {
+                const cached = await c.match(req);
+                if (cached) return cached;
                 return new Response('', { status: 503 });
             }
         })());

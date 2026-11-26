@@ -28,11 +28,12 @@
             testDay: null,
             isDevMode: false,
             showPastBuses: false,
-            isTestTimeFixed: true,
-            mapStyle: 'osm'
+            pastBusCount: 3,
+            isTestTimeFixed: true
         };
 
-        let { lang, isDark, mode: currentMode, autoSwitchStop, testTime, testDay, isDevMode, showPastBuses, isTestTimeFixed, mapStyle } = settings;
+        let { lang, isDark, mode: currentMode, autoSwitchStop, testTime, testDay, isDevMode, showPastBuses, pastBusCount = 3, isTestTimeFixed } = settings;
+        pastBusCount = Math.min(5, Math.max(1, parseInt(pastBusCount, 10) || 3));
         let currentStopId = settings.stopId || '';
         let testTimeSetAt = (testTime && !isTestTimeFixed) ? Date.now() : null;
 
@@ -428,26 +429,32 @@
                             <div class="absolute top-[2px] left-[2px] w-[27px] h-[27px] bg-white rounded-full shadow-md transition-transform duration-300" id="auto-switch-knob"></div>
                         </button>
                     </div>
-                    <div class="flex items-center justify-between py-3 px-4 bg-white dark:bg-[#2C2C2E] rounded-[16px]">
-                        <div class="flex items-center gap-3">
-                            <div class="w-8 h-8 bg-gradient-to-br from-purple-500 to-pink-600 rounded-[10px] flex items-center justify-center">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
+                    <div class="py-3 px-4 bg-white dark:bg-[#2C2C2E] rounded-[16px]">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <div class="w-8 h-8 bg-gradient-to-br from-purple-500 to-pink-600 rounded-[10px] flex items-center justify-center">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    </svg>
+                                </div>
+                                <div class="flex flex-col">
+                                    <span class="text-[15px] font-semibold text-slate-900 dark:text-white" data-i18n="showPastBuses"></span>
+                                    <span class="text-[11px] text-slate-500 dark:text-slate-400" data-i18n="showPastBusesDesc"></span>
+                                </div>
                             </div>
-                            <div class="flex flex-col">
-                                <span class="text-[15px] font-semibold text-slate-900 dark:text-white" data-i18n="showPastBuses"></span>
-                                <span class="text-[11px] text-slate-500 dark:text-slate-400" data-i18n="showPastBusesDesc"></span>
+                            <button onclick="toggleShowPastBuses()" class="relative w-[51px] h-[31px] rounded-full transition-colors duration-300 shrink-0" id="past-buses-btn" role="switch" aria-checked="false" aria-label="顯示前班車">
+                                <div class="absolute top-[2px] left-[2px] w-[27px] h-[27px] bg-white rounded-full shadow-md transition-transform duration-300" id="past-buses-knob"></div>
+                            </button>
+                        </div>
+                        <div id="past-buses-count-row" class="hidden items-center justify-between mt-3 pt-3 border-t border-black/[0.05] dark:border-white/[0.06]">
+                            <span class="text-[13px] font-medium text-slate-600 dark:text-slate-300" data-i18n="showPastBusesCount">顯示數量</span>
+                            <div class="flex items-center bg-black/[0.05] dark:bg-white/[0.1] rounded-[10px] p-0.5">
+                                <button onclick="changePastBusCount(-1)" id="past-count-minus" class="w-7 h-7 flex items-center justify-center rounded-[7px] text-[16px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 transition-[background-color,opacity,transform] active:scale-90" aria-label="減少前班車數量">−</button>
+                                <span id="past-count-value" class="w-7 text-center text-[14px] font-semibold text-slate-900 dark:text-white tabular-nums">3</span>
+                                <button onclick="changePastBusCount(1)" id="past-count-plus" class="w-7 h-7 flex items-center justify-center rounded-[7px] text-[16px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/10 transition-[background-color,opacity,transform] active:scale-90" aria-label="增加前班車數量">+</button>
                             </div>
                         </div>
-                        <button onclick="toggleShowPastBuses()" class="relative w-[51px] h-[31px] rounded-full transition-colors duration-300" id="past-buses-btn" role="switch" aria-checked="false" aria-label="顯示前班車">
-                            <div class="absolute top-[2px] left-[2px] w-[27px] h-[27px] bg-white rounded-full shadow-md transition-transform duration-300" id="past-buses-knob"></div>
-                        </button>
                     </div>
-                </div>
-                <div class="space-y-3">
-                    <h3 class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">🗺 <span data-i18n="mapStyle">地圖樣式</span></h3>
-                    <div class="flex p-1 bg-black/[0.05] dark:bg-white/[0.1] rounded-[12px] backdrop-blur-sm" id="map-style-selector" role="tablist" aria-label="地圖樣式"></div>
                 </div>
                 <div class="space-y-3">
                     <h3 class="text-[11px] font-bold text-slate-400 uppercase tracking-widest" data-i18n="advanced">進階</h3>
@@ -544,11 +551,6 @@
                             </div>
                         </div>
                     </div>
-                    <button onclick="closeRouteModal()" class="flex w-9 h-9 bg-black/[0.06] dark:bg-white/[0.08] hover:bg-black/[0.12] dark:hover:bg-white/[0.15] rounded-full items-center justify-center transition-[background-color,transform] duration-200 active:scale-90 shrink-0" aria-label="關閉路線詳情">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5 text-slate-700 dark:text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
                 </div>
             </div>
             <div class="flex-1 overflow-y-auto custom-scrollbar px-6 pb-8 pt-5">
@@ -657,7 +659,8 @@
                 autoSwitch: '自動切換車站',
                 autoSwitchDesc: '定位後自動跳轉',
                 showPastBuses: '顯示前班車',
-                showPastBusesDesc: '顯示過去30分鐘已離站班次',
+                showPastBusesDesc: '顯示最近已離站班次（最多回溯30分鐘）',
+                showPastBusesCount: '顯示數量',
                 advanced: '進階',
                 devMode: '開發模式',
                 devModeDesc: '啟用時間模擬與測試工具',
@@ -678,12 +681,7 @@
                 updatedMinutesAgo: '分鐘前更新',
                 map: '地圖',
                 cacheLastUpdate: '快取最後更新',
-                refreshCache: '更新',
-                mapStyle: '地圖樣式',
-                style_osm: 'OSM',
-                style_positron: '淺色',
-                style_darkmatter: '深色',
-                style_voyager: '標籤'
+                refreshCache: '更新'
             },
             en: {
                 serviceHours: "Service Hours",
@@ -708,7 +706,8 @@
                 autoSwitch: 'Auto Switch Stop',
                 autoSwitchDesc: 'Jump to stop after locating',
                 showPastBuses: 'Show Past Buses',
-                showPastBusesDesc: 'Show buses departed in past 30 mins',
+                showPastBusesDesc: 'Show recent departed buses (up to 30 mins ago)',
+                showPastBusesCount: 'Number shown',
                 advanced: 'Advanced',
                 devMode: 'Dev Mode',
                 devModeDesc: 'Enable time simulation tools',
@@ -728,11 +727,6 @@
                 updatedSecondsAgo: 's ago',
                 updatedMinutesAgo: 'm ago',
                 map: 'Map',
-                mapStyle: 'Map Style',
-                style_osm: 'OSM',
-                style_positron: 'Light',
-                style_darkmatter: 'Dark',
-                style_voyager: 'Label',
                 cacheLastUpdate: 'Cache Last Updated',
                 refreshCache: 'Refresh'
             }
@@ -796,8 +790,8 @@
                     testDay,
                     isDevMode,
                     showPastBuses,
-                    isTestTimeFixed,
-                    mapStyle
+                    pastBusCount,
+                    isTestTimeFixed
                 }));
             } catch (e) {
                 console.warn('[CU BUS] Failed to save settings:', e);
@@ -1274,7 +1268,12 @@
                 return acc;
             }, []).sort((a, b) => a.diff - b.diff);
 
-            if (filtered.length === 0) {
+            const shownPast = new Set(
+                filtered.filter(b => b.isPast && b.diff < -1).slice(-pastBusCount)
+            );
+            const visible = filtered.filter(b => !(b.isPast && b.diff < -1) || shownPast.has(b));
+
+            if (visible.length === 0) {
                 listDiv.innerHTML =
                     `<div class="col-span-full py-12 text-center text-slate-400 text-xs font-medium border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">${t('empty')}</div>`;
                 cardStates.clear();
@@ -1289,7 +1288,7 @@
 
             const newKeys = new Set();
             const frag = document.createDocumentFragment();
-            filtered.forEach(bus => {
+            visible.forEach(bus => {
                 const route = db.routeMap[bus.route_id];
                 const routeName = route ? (lang === 'zh' ? route.name_zh : route.name_en) : bus.route_id;
                 const routeMatch = routeName.match(/^[0-9A-Z]+/i);
@@ -1773,8 +1772,19 @@
             updateToggleButton('auto-switch-btn', 'auto-switch-knob', autoSwitchStop);
             updateToggleButton('past-buses-btn', 'past-buses-knob', showPastBuses);
             updateToggleButton('dev-mode-btn', 'dev-mode-knob', isDevMode);
-            renderMapStyleSelector();
             renderCacheStatus();
+
+            const countRow = document.getElementById('past-buses-count-row');
+            if (countRow) {
+                countRow.classList.toggle('hidden', !showPastBuses);
+                countRow.classList.toggle('flex', showPastBuses);
+            }
+            const countValue = document.getElementById('past-count-value');
+            if (countValue) countValue.textContent = pastBusCount;
+            const countMinus = document.getElementById('past-count-minus');
+            if (countMinus) countMinus.style.opacity = pastBusCount <= 1 ? '0.3' : '1';
+            const countPlus = document.getElementById('past-count-plus');
+            if (countPlus) countPlus.style.opacity = pastBusCount >= 5 ? '0.3' : '1';
 
             document.getElementById('lang-label').textContent = lang === 'en' ? 'English' : '繁體中文';
 
@@ -1866,6 +1876,15 @@
                 processAndRender();
                 renderStopGrid();
             }
+        }
+
+        function changePastBusCount(delta) {
+            const next = Math.min(5, Math.max(1, pastBusCount + delta));
+            if (next === pastBusCount) return;
+            pastBusCount = next;
+            saveSettings();
+            updateSettingsUI();
+            if (db.routes.length > 0) processAndRender();
         }
 
         function toggleDevMode() {
@@ -2029,7 +2048,6 @@
         // --- Map ---
         let mapInstance = null;
         let mapMarkers = [];
-        let tileLayer = null;
         let leafletPromise = null;
 
         function loadLeaflet() {
@@ -2052,25 +2070,6 @@
             return leafletPromise;
         }
 
-        const TILE_STYLES = {
-            osm: {
-                url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                attr: '&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>'
-            },
-            positron: {
-                url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-                attr: '&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>'
-            },
-            darkmatter: {
-                url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-                attr: '&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>'
-            },
-            voyager: {
-                url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-                attr: '&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>'
-            }
-        };
-
         function getColorByCount(count, isSelected) {
             if (isSelected) return '#007AFF';
             if (count >= 3) return '#34C759';
@@ -2078,17 +2077,13 @@
             return '#8E8E93';
         }
 
-        function setMapTileStyle(key) {
-            const style = TILE_STYLES[key];
-            if (!style) return;
-            if (tileLayer) mapInstance.removeLayer(tileLayer);
-            tileLayer = L.tileLayer(style.url, { maxZoom: 19, attribution: style.attr }).addTo(mapInstance);
-        }
-
         function initMapView() {
             if (mapInstance) return;
             mapInstance = L.map('map-container', { zoomControl: true });
-            setMapTileStyle(mapStyle || 'osm');
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>'
+            }).addTo(mapInstance);
             const bounds = [];
             db.stops.forEach(s => {
                 const lng = s.lng ?? s.long;
@@ -2136,23 +2131,6 @@
             document.getElementById('map-modal').classList.remove('flex');
             document.getElementById('map-modal').classList.add('hidden');
             document.body.classList.remove('modal-open');
-        }
-
-        function changeMapStyle(key) {
-            if (mapStyle === key) return;
-            mapStyle = key;
-            saveSettings();
-            if (mapInstance) setMapTileStyle(key);
-            renderMapStyleSelector();
-        }
-
-        function renderMapStyleSelector() {
-            const keys = ['osm', 'positron', 'darkmatter', 'voyager'];
-            const container = document.getElementById('map-style-selector');
-            if (!container) return;
-            container.innerHTML = keys.map(k =>
-                `<button onclick="changeMapStyle('${k}')" class="flex-1 py-1.5 text-[10px] sm:text-[11px] font-semibold rounded-[9px] transition-[background-color,color,box-shadow] duration-300 ${mapStyle === k ? 'bg-white dark:bg-[#3A3A3C] text-black dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'}" role="tab" aria-selected="${mapStyle === k}">${t('style_' + k)}</button>`
-            ).join('');
         }
         // --- End Map ---
 

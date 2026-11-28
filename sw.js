@@ -1,4 +1,4 @@
-const CACHE = 'cuhk-bus-v2';
+const CACHE = 'cuhk-bus-v4';
 const CORE = [
     './',
     './index.html',
@@ -21,7 +21,7 @@ const VENDOR = [
 ];
 const PRECACHE = [...CORE, ...VENDOR];
 
-const RUNTIME_CACHE = 'cuhk-bus-runtime-v2';
+const RUNTIME_CACHE = 'cuhk-bus-runtime-v4';
 const STALE_REVALIDATE_HOSTS = [
     'cdn.tailwindcss.com',
     'unpkg.com',

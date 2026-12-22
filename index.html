@@ -2,8 +2,9 @@
 <html lang="zh-HK" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>CU BUS</title>
+    <meta name="color-scheme" id="color-scheme-meta" content="light dark">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,46 +14,15 @@
     <link rel="manifest" href="manifest.json">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" id="theme-color-meta" content="#F5F5F7">
     <link rel="apple-touch-icon" href="icons/icon-180.png">
     <script>
         const SETTINGS_KEY = 'cuhk_bus_vibe_settings';
         const CACHE_UPDATE_KEY = 'cuhk_bus_cache_updated';
         const DEFAULT_ACCENT = '#007AFF';
-        const DEFAULT_BG_LIGHT = '#F5F5F7';
-        const DEFAULT_BG_DARK = '#000000';
-        let settings = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {
-            stopId: '',
-            lang: 'zh',
-            isDark: window.matchMedia('(prefers-color-scheme: dark)').matches,
-            mode: (new Date().getDay() === 0) ? 'sunday' : 'weekday',
-            autoSwitchStop: true,
-            testTime: null,
-            testDay: null,
-            isDevMode: false,
-            showPastBuses: false,
-            pastBusCount: 3,
-            isTestTimeFixed: true,
-            accentColor: DEFAULT_ACCENT,
-            bgColorLight: DEFAULT_BG_LIGHT,
-            bgColorDark: DEFAULT_BG_DARK,
-            favoriteStops: []
-        };
-
-        let { lang, isDark, mode: currentMode, autoSwitchStop, testTime, testDay, isDevMode, showPastBuses, pastBusCount = 3, isTestTimeFixed, accentColor: savedAccentColor, bgColorLight: savedBgLight, bgColorDark: savedBgDark } = settings;
-        pastBusCount = Math.min(5, Math.max(1, parseInt(pastBusCount, 10) || 3));
-        let currentStopId = settings.stopId || '';
-        let testTimeSetAt = (testTime && !isTestTimeFixed) ? Date.now() : null;
-        let accentColor = normalizeHexColor(savedAccentColor) || DEFAULT_ACCENT;
-        let bgColorLight = normalizeHexColor(savedBgLight) || DEFAULT_BG_LIGHT;
-        let bgColorDark = normalizeHexColor(savedBgDark) || DEFAULT_BG_DARK;
-        let favoriteStops = Array.from(new Set(
-            (Array.isArray(settings.favoriteStops) ? settings.favoriteStops : [])
-            .filter(id => typeof id === 'string' && id)
-        ));
-
-        if (isDark) document.documentElement.classList.add('dark');
+        const APP_BG_LIGHT = '#F5F5F7';
+        const APP_BG_DARK = '#000000';
 
         function normalizeHexColor(value) {
             if (typeof value !== 'string') return null;
@@ -80,13 +50,106 @@
             return '#' + parts.join('');
         }
 
+        function relativeLuminance(hex) {
+            const color = normalizeHexColor(hex) || DEFAULT_ACCENT;
+            const channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255);
+            const [r, g, b] = channels.map(c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+
+        function contrastRatio(a, b) {
+            const la = relativeLuminance(a);
+            const lb = relativeLuminance(b);
+            const lighter = Math.max(la, lb);
+            const darker = Math.min(la, lb);
+            return (lighter + 0.05) / (darker + 0.05);
+        }
+
+        function getReadableOnColor(hex) {
+            const color = normalizeHexColor(hex) || DEFAULT_ACCENT;
+            return contrastRatio(color, '#000000') >= contrastRatio(color, '#ffffff') ? '#000000' : '#ffffff';
+        }
+
+        function deriveAccentTextColor(hex, dark) {
+            const color = normalizeHexColor(hex) || DEFAULT_ACCENT;
+            const bg = dark ? APP_BG_DARK : APP_BG_LIGHT;
+            if (contrastRatio(color, bg) >= 4.5) return color;
+            const target = dark ? '#ffffff' : '#000000';
+            for (let step = 1; step <= 20; step++) {
+                const candidate = mixHexColors(color, target, step / 20);
+                if (contrastRatio(candidate, bg) >= 4.5) return candidate;
+            }
+            return target;
+        }
+
+        const prefersDarkScheme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const defaultSettings = {
+            stopId: '',
+            lang: 'zh',
+            isDark: prefersDarkScheme,
+            mode: (new Date().getDay() === 0) ? 'sunday' : 'weekday',
+            autoSwitchStop: true,
+            testTime: null,
+            testDay: null,
+            isDevMode: false,
+            showPastBuses: false,
+            pastBusCount: 3,
+            isTestTimeFixed: true,
+            accentColor: DEFAULT_ACCENT,
+            favoriteStops: []
+        };
+        let storedSettings = null;
+        try {
+            const rawSettings = localStorage.getItem(SETTINGS_KEY);
+            storedSettings = rawSettings ? JSON.parse(rawSettings) : null;
+        } catch (e) {
+            storedSettings = null;
+        }
+        const hadLegacyBackgroundSettings = !!(storedSettings && typeof storedSettings === 'object' &&
+            (Object.prototype.hasOwnProperty.call(storedSettings, 'bgColorLight') || Object.prototype.hasOwnProperty.call(storedSettings, 'bgColorDark')));
+        let settings = {
+            ...defaultSettings,
+            ...(storedSettings && typeof storedSettings === 'object' && !Array.isArray(storedSettings) ? storedSettings : {})
+        };
+        delete settings.bgColorLight;
+        delete settings.bgColorDark;
+        if (hadLegacyBackgroundSettings) {
+            try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+        }
+
+        let lang = settings.lang === 'en' ? 'en' : 'zh';
+        let isDark = typeof settings.isDark === 'boolean' ? settings.isDark : prefersDarkScheme;
+        let currentMode = ['weekday', 'nonteaching', 'sunday'].includes(settings.mode) ?
+            settings.mode : ((new Date().getDay() === 0) ? 'sunday' : 'weekday');
+        let autoSwitchStop = settings.autoSwitchStop !== false;
+        let testTime = typeof settings.testTime === 'string' ? settings.testTime : null;
+        let testDay = (typeof settings.testDay === 'number' && settings.testDay >= 0 && settings.testDay <= 6) ? settings.testDay : null;
+        let isDevMode = settings.isDevMode === true;
+        let showPastBuses = settings.showPastBuses === true;
+        let pastBusCount = Math.min(5, Math.max(1, parseInt(settings.pastBusCount, 10) || 3));
+        let isTestTimeFixed = settings.isTestTimeFixed !== false;
+        let currentStopId = typeof settings.stopId === 'string' ? settings.stopId : '';
+        let testTimeSetAt = (testTime && !isTestTimeFixed) ? Date.now() : null;
+        let accentColor = normalizeHexColor(settings.accentColor) || DEFAULT_ACCENT;
+        let accentOnColor = getReadableOnColor(accentColor);
+        let accentTextColor = deriveAccentTextColor(accentColor, isDark);
+        let favoriteStops = Array.from(new Set(
+            (Array.isArray(settings.favoriteStops) ? settings.favoriteStops : [])
+            .filter(id => typeof id === 'string' && id)
+        ));
+
         function getSystemBarColor() {
-            return isDark ? bgColorDark : bgColorLight;
+            return isDark ? APP_BG_DARK : APP_BG_LIGHT;
         }
 
         function updateThemeColorMeta() {
             const meta = document.getElementById('theme-color-meta');
             if (meta) meta.setAttribute('content', getSystemBarColor());
+        }
+
+        function updateColorSchemeMeta() {
+            const meta = document.getElementById('color-scheme-meta');
+            if (meta) meta.setAttribute('content', isDark ? 'dark' : 'light');
         }
 
         function getSurfaceColor(background, dark) {
@@ -95,22 +158,29 @@
 
         function applyAccentTheme() {
             const root = document.documentElement;
+            accentOnColor = getReadableOnColor(accentColor);
+            accentTextColor = deriveAccentTextColor(accentColor, isDark);
             root.style.setProperty('--accent', accentColor);
             root.style.setProperty('--accent-rgb', hexToRgbTriplet(accentColor));
+            root.style.setProperty('--accent-on', accentOnColor);
+            root.style.setProperty('--accent-on-rgb', hexToRgbTriplet(accentOnColor));
+            root.style.setProperty('--accent-text', accentTextColor);
+            root.style.setProperty('--accent-text-rgb', hexToRgbTriplet(accentTextColor));
         }
 
-        function applyBackgroundTheme() {
+        function applySystemTheme() {
             const root = document.documentElement;
-            const bg = isDark ? bgColorDark : bgColorLight;
-            root.style.setProperty('--app-bg-light', bgColorLight);
-            root.style.setProperty('--app-bg-dark', bgColorDark);
+            const bg = isDark ? APP_BG_DARK : APP_BG_LIGHT;
+            root.classList.toggle('dark', isDark);
             root.style.setProperty('--app-bg', bg);
             root.style.setProperty('--app-surface', getSurfaceColor(bg, isDark));
+            root.style.colorScheme = isDark ? 'dark' : 'light';
+            updateColorSchemeMeta();
             updateThemeColorMeta();
+            applyAccentTheme();
         }
 
-        applyAccentTheme();
-        applyBackgroundTheme();
+        applySystemTheme();
     </script>
     <style>
         body {
@@ -120,19 +190,57 @@
         :root {
             --accent: #007AFF;
             --accent-rgb: 0, 122, 255;
-            --app-bg-light: #F5F5F7;
-            --app-bg-dark: #000000;
+            --accent-on: #000000;
+            --accent-on-rgb: 0, 0, 0;
+            --accent-text: #0068D9;
+            --accent-text-rgb: 0, 104, 217;
             --app-bg: #F5F5F7;
             --app-surface: #EEEEF0;
+            --surface-card: #FFFFFF;
+            --surface-card-rgb: 255, 255, 255;
+            --surface-inset: #F2F2F7;
+            --text-primary: #1C1C1E;
+            --text-secondary: rgba(60, 60, 67, 0.6);
+            --border-subtle: rgba(0, 0, 0, 0.08);
+            --border-hairline: rgba(0, 0, 0, 0.05);
+            --nav-glass: rgba(245, 245, 247, 0.82);
+            --toast-bg: rgba(28, 28, 30, 0.94);
+            --toast-text: #FFFFFF;
+            --toast-border: rgba(255, 255, 255, 0.08);
+            --danger-text: #C4001A;
+            color-scheme: light;
+        }
+        html.dark {
+            --app-bg: #000000;
+            --app-surface: #1A1A1A;
+            --surface-card: #2C2C2E;
+            --surface-card-rgb: 44, 44, 46;
+            --surface-inset: #1C1C1E;
+            --text-primary: #F5F5F7;
+            --text-secondary: rgba(235, 235, 245, 0.6);
+            --border-subtle: rgba(255, 255, 255, 0.1);
+            --border-hairline: rgba(255, 255, 255, 0.06);
+            --nav-glass: rgba(0, 0, 0, 0.78);
+            --toast-bg: rgba(44, 44, 46, 0.96);
+            --toast-text: #FFFFFF;
+            --toast-border: rgba(255, 255, 255, 0.12);
+            --danger-text: #FF8A84;
+            color-scheme: dark;
         }
         html {
             background-color: var(--app-bg);
+            color-scheme: light;
+            overscroll-behavior-y: none;
         }
         html.dark {
             background-color: var(--app-bg);
+            color-scheme: dark;
         }
         body {
             background-color: var(--app-bg);
+            min-height: 100vh;
+            min-height: 100dvh;
+            color: var(--text-primary);
         }
         html.theme-transition,
         html.theme-transition *,
@@ -146,99 +254,317 @@
         /* Theme accent overrides for compiled Tailwind utilities */
         .bg-apple-accent {
             background-color: var(--accent);
+            color: var(--accent-on);
         }
         .bg-apple-accent\/10 {
-            background-color: rgba(var(--accent-rgb), 0.1);
+            background-color: rgba(var(--accent-text-rgb), 0.1);
         }
         .bg-apple-accent\/20 {
-            background-color: rgba(var(--accent-rgb), 0.2);
+            background-color: rgba(var(--accent-text-rgb), 0.2);
         }
         .bg-apple-accent\/30 {
-            background-color: rgba(var(--accent-rgb), 0.3);
+            background-color: rgba(var(--accent-text-rgb), 0.3);
         }
         .text-apple-accent {
-            color: var(--accent);
+            color: var(--accent-text);
         }
         .text-apple-accent\/80 {
-            color: rgba(var(--accent-rgb), 0.8);
+            color: rgba(var(--accent-text-rgb), 0.8);
         }
         .border-apple-accent\/10 {
-            border-color: rgba(var(--accent-rgb), 0.1);
+            border-color: rgba(var(--accent-text-rgb), 0.1);
         }
         .border-apple-accent\/20 {
-            border-color: rgba(var(--accent-rgb), 0.2);
+            border-color: rgba(var(--accent-text-rgb), 0.2);
         }
         .border-apple-accent\/30 {
-            border-color: rgba(var(--accent-rgb), 0.3);
+            border-color: rgba(var(--accent-text-rgb), 0.3);
         }
         .border-apple-accent\/40 {
-            border-color: rgba(var(--accent-rgb), 0.4);
+            border-color: rgba(var(--accent-text-rgb), 0.4);
         }
         .ring-apple-accent\/20 {
-            --tw-ring-color: rgba(var(--accent-rgb), 0.2);
+            --tw-ring-color: rgba(var(--accent-text-rgb), 0.2);
         }
         .ring-apple-accent\/30 {
-            --tw-ring-color: rgba(var(--accent-rgb), 0.3);
+            --tw-ring-color: rgba(var(--accent-text-rgb), 0.3);
         }
         .ring-apple-accent\/40 {
-            --tw-ring-color: rgba(var(--accent-rgb), 0.4);
+            --tw-ring-color: rgba(var(--accent-text-rgb), 0.4);
         }
         .ring-apple-accent\/50 {
-            --tw-ring-color: rgba(var(--accent-rgb), 0.5);
+            --tw-ring-color: rgba(var(--accent-text-rgb), 0.5);
         }
         .hover\:bg-apple-accent:hover {
             background-color: var(--accent);
+            color: var(--accent-on);
         }
         .hover\:bg-apple-accent\/90:hover {
-            background-color: rgba(var(--accent-rgb), 0.9);
+            background-color: var(--accent);
+            filter: brightness(0.95);
         }
         .hover\:text-apple-accent:hover {
-            color: var(--accent);
+            color: var(--accent-text);
         }
         .focus\:ring-apple-accent:focus {
-            --tw-ring-color: var(--accent);
+            --tw-ring-color: var(--accent-text);
         }
         .group:hover .group-hover\:text-apple-accent {
-            color: var(--accent);
+            color: var(--accent-text);
         }
         .dark\:bg-apple-accent\/20:is(.dark *) {
-            background-color: rgba(var(--accent-rgb), 0.2);
+            background-color: rgba(var(--accent-text-rgb), 0.2);
         }
         #mobile-status-dot {
-            box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.5);
+            background-color: var(--accent);
+            box-shadow: 0 0 0 1.5px rgba(var(--accent-text-rgb), 0.35), 0 0 8px rgba(var(--accent-rgb), 0.5);
+        }
+        [role="switch"] {
+            position: relative;
+        }
+        [role="switch"]::after {
+            content: "";
+            position: absolute;
+            inset: -7px -4px;
+        }
+        [role="switch"].bg-apple-accent {
+            box-shadow: inset 0 0 0 1px rgba(var(--accent-text-rgb), 0.45);
         }
 
+        /* Accent color settings */
+        .accent-preview {
+            margin-top: 12px;
+            padding: 12px;
+            border-radius: 16px;
+            background: var(--app-bg);
+            border: 1px solid var(--border-subtle);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+        }
+        .accent-preview-label {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+        }
+        .accent-preview-stop {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--accent);
+            color: var(--accent-on);
+            font-size: 13px;
+            font-weight: 700;
+            box-shadow: inset 0 0 0 1px rgba(var(--accent-text-rgb), 0.42), 0 6px 16px rgba(var(--accent-rgb), 0.2);
+            transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .accent-preview-stop-name {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .accent-preview-star {
+            font-size: 11px;
+            line-height: 1;
+            color: var(--accent-on);
+        }
+        .accent-preview-badge {
+            flex-shrink: 0;
+            font-family: 'JetBrains Mono', ui-monospace, monospace;
+            font-size: 10px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(var(--accent-on-rgb), 0.14);
+            color: var(--accent-on);
+        }
+        .accent-preview-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .accent-preview-countdown {
+            font-size: 17px;
+            font-weight: 800;
+            color: var(--accent-text);
+            font-variant-numeric: tabular-nums;
+            transition: color 0.2s ease;
+        }
+        .accent-preview-unit {
+            font-size: 11px;
+            font-weight: 700;
+            opacity: 0.85;
+        }
+        .accent-preview-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 32px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            background: var(--accent);
+            color: var(--accent-on);
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+            box-shadow: inset 0 0 0 1px rgba(var(--accent-text-rgb), 0.42), 0 4px 12px rgba(var(--accent-rgb), 0.2);
+            transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .accent-swatches {
+            display: grid;
+            grid-template-columns: repeat(3, 44px);
+            justify-content: center;
+            gap: 6px 16px;
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1px solid var(--border-hairline);
+        }
         .accent-swatch {
-            width: 28px;
-            height: 28px;
+            width: 44px;
+            height: 44px;
             padding: 0;
             border: 0;
+            background: transparent;
             border-radius: 999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
             cursor: pointer;
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            -webkit-tap-highlight-color: transparent;
         }
-        .accent-swatch:active {
+        .accent-swatch-circle {
+            width: 30px;
+            height: 30px;
+            border-radius: 999px;
+            background: var(--swatch-color);
+            box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+            transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+        }
+        .dark .accent-swatch-circle {
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+        }
+        .accent-swatch:active .accent-swatch-circle {
             transform: scale(0.88);
         }
         .accent-swatch:focus-visible {
-            outline: 2px solid var(--accent);
+            outline: 2px solid var(--accent-text);
             outline-offset: 2px;
         }
-        .accent-swatch[aria-pressed="true"] {
-            box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px currentColor;
+        .accent-swatch[aria-pressed="true"] .accent-swatch-circle {
+            box-shadow: 0 0 0 2px var(--surface-card), 0 0 0 4px var(--swatch-color);
+            transform: scale(1.04);
         }
-        .dark .accent-swatch[aria-pressed="true"] {
-            box-shadow: 0 0 0 2px #2C2C2E, 0 0 0 4px currentColor;
+        .accent-custom-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1px solid var(--border-hairline);
+        }
+        .accent-hex-field {
+            flex: 1 1 auto;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            height: 44px;
+            padding: 0 12px;
+            border-radius: 12px;
+            background: var(--surface-inset);
+            border: 1px solid var(--border-subtle);
+            transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+        }
+        .accent-hex-field:focus-within {
+            border-color: var(--accent-text);
+            box-shadow: 0 0 0 3px rgba(var(--accent-text-rgb), 0.14);
+        }
+        .accent-hex-field.is-invalid {
+            border-color: rgba(255, 59, 48, 0.55);
+            box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.12);
+        }
+        .dark .accent-hex-field.is-invalid {
+            border-color: rgba(255, 105, 97, 0.6);
+        }
+        .accent-hex-input {
+            flex: 1 1 auto;
+            min-width: 0;
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            border: 0;
+            outline: none;
+            background: transparent;
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            color: var(--text-primary);
+        }
+        .accent-hex-input::placeholder {
+            color: var(--text-secondary);
+            opacity: 0.6;
         }
         .accent-picker {
             position: relative;
-            width: 34px;
-            height: 34px;
+            width: 44px;
+            height: 44px;
             flex-shrink: 0;
-            border-radius: 999px;
+            border-radius: 14px;
             cursor: pointer;
-            background: conic-gradient(from 0deg, #FF2D55, #FF9500, #34C759, #007AFF, #AF52DE, #FF2D55);
-            box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--surface-inset);
+            border: 1px solid var(--border-subtle);
+            transition: border-color 0.2s ease, background-color 0.2s ease;
+        }
+        .accent-picker:hover {
+            border-color: rgba(var(--accent-text-rgb), 0.4);
+        }
+        .accent-picker:focus-within {
+            outline: 2px solid var(--accent-text);
+            outline-offset: 2px;
+        }
+        .accent-picker-ring {
+            width: 26px;
+            height: 26px;
+            border-radius: 999px;
+            background: var(--accent);
+            box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1), 0 0 0 2px var(--surface-inset), 0 0 0 3px rgba(var(--accent-text-rgb), 0.4);
+            pointer-events: none;
+            transition: background-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .dark .accent-picker-ring {
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 0 0 2px var(--surface-inset), 0 0 0 3px rgba(var(--accent-text-rgb), 0.5);
+        }
+        .accent-picker-plus {
+            position: absolute;
+            right: 3px;
+            bottom: 3px;
+            width: 14px;
+            height: 14px;
+            border-radius: 999px;
+            background: var(--surface-card);
+            color: var(--text-secondary);
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+            pointer-events: none;
         }
         .accent-picker input {
             position: absolute;
@@ -247,43 +573,187 @@
             height: 100%;
             opacity: 0;
             cursor: pointer;
+            border: 0;
+            padding: 0;
         }
-        #accent-color-preview {
-            position: absolute;
-            inset: 3px;
-            border-radius: 999px;
-            pointer-events: none;
-            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+        .accent-error {
+            min-height: 16px;
+            margin: 4px 2px 0;
+            font-size: 11px;
+            line-height: 16px;
+            font-weight: 500;
+            color: var(--danger-text);
+            transition: opacity 0.2s ease;
         }
-        .bg-color-picker {
-            position: relative;
-            width: 30px;
-            height: 30px;
-            flex-shrink: 0;
-            border-radius: 999px;
-            cursor: pointer;
-            box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
-        }
-        .bg-color-picker input {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
+        .accent-error:empty {
             opacity: 0;
-            cursor: pointer;
         }
-        .bg-color-picker span {
-            position: absolute;
-            inset: 0;
-            border-radius: 999px;
-            pointer-events: none;
-            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+        .accent-actions {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-top: 4px;
         }
+        .accent-live-hint {
+            font-size: 11px;
+            line-height: 1.4;
+            color: var(--text-secondary);
+        }
+        .accent-reset-btn {
+            min-height: 44px;
+            padding: 0 14px;
+            border-radius: 12px;
+            border: 1px solid transparent;
+            background: rgba(var(--accent-text-rgb), 0.1);
+            color: var(--accent-text);
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background-color 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
+        }
+        .accent-reset-btn:hover {
+            background: rgba(var(--accent-text-rgb), 0.16);
+        }
+        .accent-reset-btn:active {
+            transform: scale(0.97);
+        }
+        .accent-reset-btn:disabled {
+            opacity: 0.45;
+            cursor: default;
+            transform: none;
+        }
+        .accent-reset-btn:focus-visible {
+            outline: 2px solid var(--accent-text);
+            outline-offset: 2px;
+        }
+
         [data-stop-id] {
             -webkit-touch-callout: none;
             -webkit-user-select: none;
             user-select: none;
             touch-action: manipulation;
+        }
+        .stop-item {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 4px;
+            padding: 12px 20px;
+            border: 0;
+            border-radius: 16px;
+            background-color: transparent;
+            color: #0F172A;
+            font-size: 15px;
+            font-weight: 600;
+            line-height: 1.25;
+            text-align: left;
+            -webkit-tap-highlight-color: transparent;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+            touch-action: manipulation;
+            transition: background-color 0.22s ease, color 0.22s ease, box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+            will-change: transform;
+        }
+        .dark .stop-item {
+            color: #FFFFFF;
+        }
+        .stop-item.is-dim {
+            color: #94A3B8;
+        }
+        .dark .stop-item.is-dim {
+            color: #475569;
+        }
+        @media (hover: hover) {
+            .stop-item:not(.is-selected):hover {
+                background-color: rgba(0, 0, 0, 0.04);
+            }
+            .dark .stop-item:not(.is-selected):hover {
+                background-color: rgba(255, 255, 255, 0.06);
+            }
+            .stop-item.is-selected:hover {
+                filter: brightness(1.06);
+            }
+        }
+        .stop-item.is-selected {
+            background-color: var(--accent);
+            color: var(--accent-on);
+            box-shadow: inset 0 0 0 1px rgba(var(--accent-text-rgb), 0.42), 0 10px 22px rgba(var(--accent-rgb), 0.22);
+            transform: scale(1.02);
+        }
+        .stop-item.is-pressing {
+            transform: scale(0.982);
+            background-color: rgba(var(--accent-text-rgb), 0.08);
+            box-shadow: 0 12px 26px rgba(0, 0, 0, 0.16);
+        }
+        .dark .stop-item.is-pressing:not(.is-selected) {
+            background-color: rgba(255, 255, 255, 0.08);
+            box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45);
+        }
+        .stop-item.is-selected.is-pressing {
+            transform: scale(0.995);
+            background-color: var(--accent);
+            box-shadow: inset 0 0 0 1px rgba(var(--accent-text-rgb), 0.42), 0 8px 20px rgba(var(--accent-rgb), 0.28);
+        }
+        .stop-item.is-flipping {
+            transition: none !important;
+            will-change: transform;
+        }
+        .stop-item.is-flip-target {
+            position: relative;
+            z-index: 3;
+        }
+        .stop-item [data-stop-name] {
+            display: block;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            line-height: 1.25;
+        }
+        .stop-item [data-stop-fav] {
+            font-size: 13px;
+            line-height: 1;
+            display: none;
+        }
+        .stop-item [data-stop-fav].is-popping {
+            animation: fav-star-pop 0.46s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+        }
+        @keyframes fav-star-pop {
+            0% { transform: scale(0.2) rotate(-18deg); opacity: 0; }
+            55% { transform: scale(1.26) rotate(3deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+        .stop-badge {
+            flex-shrink: 0;
+            font-family: 'JetBrains Mono', ui-monospace, monospace;
+            font-size: 10px;
+            line-height: 1.4;
+            padding: 2px 8px;
+            border-radius: 999px;
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+        .stop-badge.is-count {
+            background-color: rgba(var(--accent-text-rgb), 0.12);
+            color: var(--accent-text);
+        }
+        .dark .stop-badge.is-count {
+            background-color: rgba(var(--accent-text-rgb), 0.2);
+        }
+        .stop-badge.is-zero {
+            background-color: rgba(148, 163, 184, 0.2);
+            color: #94A3B8;
+        }
+        .dark .stop-badge.is-zero {
+            background-color: rgba(51, 65, 85, 0.45);
+            color: #64748B;
+        }
+        .stop-item.is-selected .stop-badge {
+            background-color: rgba(var(--accent-on-rgb), 0.14);
+            color: var(--accent-on);
         }
         .stop-section-header {
             display: flex;
@@ -294,29 +764,42 @@
             font-weight: 700;
             letter-spacing: 0.08em;
             text-transform: uppercase;
-            color: #94a3b8;
+            color: #94A3B8;
+            transform-origin: left top;
+            will-change: transform, opacity;
         }
         .dark .stop-section-header {
-            color: #64748b;
+            color: #64748B;
+        }
+        .stop-section-star {
+            color: var(--accent-text);
+            font-size: 11px;
+            line-height: 1;
         }
         .stop-section-divider {
             height: 1px;
             margin: 6px 8px;
             background: rgba(0, 0, 0, 0.06);
+            transform-origin: left center;
+            will-change: transform, opacity;
         }
         .dark .stop-section-divider {
             background: rgba(255, 255, 255, 0.08);
+        }
+        .stop-section-ghost {
+            pointer-events: none;
         }
         #toast {
             position: fixed;
             left: 50%;
             bottom: calc(24px + env(safe-area-inset-bottom));
             z-index: 200;
-            max-width: 80vw;
+            max-width: min(80vw, calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
             padding: 10px 16px;
             border-radius: 999px;
-            background: rgba(28, 28, 30, 0.92);
-            color: #ffffff;
+            background: var(--toast-bg);
+            color: var(--toast-text);
+            border: 1px solid var(--toast-border);
             font-size: 13px;
             font-weight: 600;
             text-align: center;
@@ -334,12 +817,17 @@
             font-size: clamp(1.2rem, 5vw, 1.5rem);
         }
         .glass {
-            background: rgba(255, 255, 255, 0.7);
-            backdrop-filter: blur(12px) saturate(150%);
-            -webkit-backdrop-filter: blur(12px) saturate(150%);
+            background: var(--nav-glass);
+            backdrop-filter: blur(14px) saturate(160%);
+            -webkit-backdrop-filter: blur(14px) saturate(160%);
         }
         .dark .glass {
-            background: rgba(29, 29, 31, 0.75);
+            background: var(--nav-glass);
+        }
+        body.modal-open nav.sticky {
+            background: var(--app-bg);
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
         }
         .apple-card {
             @apply bg-white/70 dark:bg-apple-dark/60 border border-white/20 dark:border-white/5 shadow-apple transition-[background-color,border-color,box-shadow] duration-300 ease-in-out;
@@ -369,13 +857,62 @@
             gap: 1rem;
         }
         .pb-safe-area {
-            padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
+            padding-bottom: calc(1.75rem + env(safe-area-inset-bottom));
         }
         nav.sticky {
             z-index: 100;
+            height: calc(4rem + env(safe-area-inset-top));
+            padding-top: env(safe-area-inset-top);
+            padding-left: env(safe-area-inset-left);
+            padding-right: env(safe-area-inset-right);
+            border-bottom-color: var(--border-hairline);
+        }
+        nav.sticky button,
+        #settings-card button[aria-label="關閉設定"],
+        #map-modal button[aria-label="關閉地圖"] {
+            position: relative;
+        }
+        nav.sticky button::after,
+        #settings-card button[aria-label="關閉設定"]::after,
+        #map-modal button[aria-label="關閉地圖"]::after {
+            content: "";
+            position: absolute;
+            inset: -4px;
+            border-radius: 999px;
+        }
+        #past-buses-quick-btn {
+            position: relative;
+        }
+        #past-buses-quick-btn::after {
+            content: "";
+            position: absolute;
+            inset: -8px;
+            border-radius: 999px;
+        }
+        body > main.max-w-7xl {
+            padding-left: calc(1rem + env(safe-area-inset-left));
+            padding-right: calc(1rem + env(safe-area-inset-right));
+            padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
         }
         #settings-modal {
             z-index: 110;
+            padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+        }
+        #stop-grid {
+            position: relative;
+        }
+        #stop-search {
+            height: 44px;
+            font-size: 16px;
+            background-color: var(--surface-card);
+        }
+        #gps-btn {
+            width: 44px;
+            height: 44px;
+            box-shadow: inset 0 0 0 1px rgba(var(--accent-text-rgb), 0.42), 0 1px 2px rgba(0, 0, 0, 0.08);
+        }
+        #refresh-cache-btn {
+            box-shadow: inset 0 0 0 1px rgba(var(--accent-text-rgb), 0.42);
         }
 
         #route-modal {
@@ -406,15 +943,16 @@
             right: 0;
             width: 100%;
             height: auto;
-            max-height: calc(100dvh - 64px);
+            max-height: calc(100dvh - 64px - env(safe-area-inset-top));
             border-radius: 28px 28px 0 0;
             transform: translateY(110%);
             padding-bottom: calc(1rem + env(safe-area-inset-bottom));
-            background: var(--app-surface);
+            background: var(--app-bg);
+            border-color: var(--border-subtle);
             box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.12);
         }
         .dark #route-modal-card {
-            background: var(--app-surface);
+            background: var(--app-bg);
             box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.4);
         }
         #route-modal.visible #route-modal-card {
@@ -514,14 +1052,28 @@
         #settings-card {
             transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1);
             will-change: transform, opacity;
-            max-height: calc(100vh - 24px);
-            max-height: calc(100dvh - 24px);
+            max-height: calc(100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+            max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
             display: flex;
             flex-direction: column;
-            background-color: var(--app-surface);
+            background-color: var(--app-bg);
+            border-color: var(--border-subtle);
+        }
+        #settings-card .settings-body .bg-white {
+            background-color: var(--surface-card);
         }
         #stop-list-sheet {
-            background-color: var(--app-surface);
+            background-color: var(--app-bg);
+            max-height: calc(100vh - 80px - env(safe-area-inset-top));
+            max-height: calc(100dvh - 80px - env(safe-area-inset-top));
+        }
+        #map-modal {
+            padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+        }
+        #map-modal > .relative {
+            background-color: var(--app-bg);
+            border-color: var(--border-subtle);
+            max-height: min(700px, calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
         }
         #settings-card > div:first-child,
         #settings-card > div:last-child {
@@ -567,6 +1119,29 @@
             }
             100% {
                 background-position: -200% 0;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            html {
+                scroll-behavior: auto;
+            }
+            html.theme-transition,
+            html.theme-transition *,
+            html.theme-transition *::before,
+            html.theme-transition *::after {
+                transition-duration: 0.01ms !important;
+            }
+            #stop-list-sheet,
+            #settings-card,
+            #settings-backdrop,
+            #route-modal,
+            #route-modal-card,
+            #toast,
+            .stop-item {
+                transition-duration: 0.01ms !important;
+            }
+            .stop-item [data-stop-fav].is-popping {
+                animation-duration: 0.01ms !important;
             }
         }
     </style>
@@ -630,7 +1205,7 @@
 
                         <div id="stop-list-container" class="fixed inset-0 z-[100] hidden group" aria-hidden="true">
                             <div class="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity opacity-0 group-[.visible]:opacity-100" onclick="toggleStopList()"></div>
-                            <div id="stop-list-sheet" class="absolute bottom-0 inset-x-0 max-h-[calc(100dvh-80px)] h-[85vh] bg-[#F2F2F7] dark:bg-[#1c1c1e] rounded-t-[20px] shadow-[0_-10px_40px_rgba(0,0,0,0.2)] transform translate-y-full transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-[.visible]:translate-y-0 flex flex-col will-change-transform">
+                            <div id="stop-list-sheet" class="absolute bottom-0 inset-x-0 max-h-[calc(100dvh-80px)] h-[85vh] rounded-t-[20px] shadow-[0_-10px_40px_rgba(0,0,0,0.2)] transform translate-y-full transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-[.visible]:translate-y-0 flex flex-col will-change-transform">
                                 <div id="stop-list-handle" class="w-full h-8 flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing">
                                     <div class="apple-grabber"></div>
                                 </div>
@@ -698,55 +1273,47 @@
                             <div class="absolute top-[2px] left-[2px] w-[27px] h-[27px] bg-white rounded-full shadow-md transition-transform duration-300" id="theme-toggle-knob"></div>
                         </button>
                     </div>
-                    <div class="py-3 px-4 bg-white dark:bg-[#2C2C2E] rounded-[16px]">
-                        <div class="flex items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 flex-1 min-w-0">
-                                <div class="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0" style="background: linear-gradient(135deg, var(--accent), #8E8E93);">
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                    </svg>
-                                </div>
-                                <div class="flex flex-col min-w-0">
-                                    <span class="text-[15px] font-semibold text-slate-900 dark:text-white" data-i18n="accentColor">主題顏色</span>
-                                    <span class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug" data-i18n="accentColorDesc">按鈕、選中車站及系統欄</span>
-                                </div>
+                    <div class="py-4 px-4 bg-white dark:bg-[#2C2C2E] rounded-[16px]">
+                        <div class="flex items-center gap-3">
+                            <div class="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0" style="background-color: var(--accent); color: var(--accent-on);">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                </svg>
+                            </div>
+                            <div class="flex flex-col min-w-0">
+                                <span class="text-[15px] font-semibold text-slate-900 dark:text-white" data-i18n="accentColor">主題顏色</span>
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug" data-i18n="accentColorDesc">按鈕、選中車站及重點文字</span>
+                            </div>
+                        </div>
+
+                        <div class="accent-preview">
+                            <div class="accent-preview-label" data-i18n="accentPreview">即時預覽</div>
+                            <div class="accent-preview-stop" aria-hidden="true">
+                                <span class="accent-preview-stop-name"><span class="accent-preview-star">★</span><span data-i18n="previewStopName">大學行政樓</span></span>
+                                <span class="accent-preview-badge">2</span>
+                            </div>
+                            <div class="accent-preview-footer" aria-hidden="true">
+                                <span class="accent-preview-countdown"><strong>3</strong> <span class="accent-preview-unit" data-i18n="previewUnit">分鐘</span></span>
+                                <span class="accent-preview-btn" data-i18n="previewButton">定位最近車站</span>
+                            </div>
+                        </div>
+
+                        <div id="accent-swatches" class="accent-swatches" role="group"></div>
+
+                        <div class="accent-custom-row">
+                            <div class="accent-hex-field" id="accent-hex-field">
+                                <input type="text" id="accent-hex-input" class="accent-hex-input" value="#007AFF" maxlength="7" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text" placeholder="#007AFF" aria-label="十六進位色碼" oninput="onAccentHexInput(this.value)" onblur="onAccentHexBlur()" onkeydown="onAccentHexKeydown(event)">
                             </div>
                             <label class="accent-picker" id="accent-picker-label" aria-label="自訂顏色">
-                                <span id="accent-color-preview" style="background-color: var(--accent);"></span>
-                                <input type="color" id="accent-color-input" value="#007AFF" oninput="onAccentColorInput(this.value)" onchange="onAccentColorChange(this.value)" aria-label="自訂顏色">
+                                <span id="accent-color-preview" class="accent-picker-ring"></span>
+                                <span class="accent-picker-plus" aria-hidden="true">+</span>
+                                <input type="color" id="accent-color-input" value="#007aff" oninput="onAccentColorInput(this.value)" onchange="onAccentColorChange(this.value)" aria-label="自訂顏色">
                             </label>
                         </div>
-                        <div id="accent-swatches" class="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-black/[0.05] dark:border-white/[0.06]"></div>
-                    </div>
-                    <div class="py-3 px-4 bg-white dark:bg-[#2C2C2E] rounded-[16px]">
-                        <div class="flex items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 flex-1 min-w-0">
-                                <div class="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 border border-black/10 dark:border-white/10" style="background: linear-gradient(135deg, var(--app-bg-light), var(--app-bg-dark));">
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-slate-600 dark:text-slate-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3.5c3.6 4.3 6 7.2 6 10.5a6 6 0 11-12 0c0-3.3 2.4-6.2 6-10.5z" />
-                                    </svg>
-                                </div>
-                                <div class="flex flex-col min-w-0">
-                                    <span class="text-[15px] font-semibold text-slate-900 dark:text-white" data-i18n="backgroundColor">背景顏色</span>
-                                    <span class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug" data-i18n="backgroundColorDesc">頁面底色（淺色／深色分開）</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="mt-3 pt-3 border-t border-black/[0.05] dark:border-white/[0.06] space-y-3">
-                            <div class="flex items-center justify-between">
-                                <span class="text-[13px] font-medium text-slate-600 dark:text-slate-300" data-i18n="lightBackground">淺色模式</span>
-                                <label class="bg-color-picker" id="bg-light-picker" aria-label="淺色背景顏色">
-                                    <span id="bg-light-preview" style="background-color: var(--app-bg-light);"></span>
-                                    <input type="color" id="bg-light-input" value="#F5F5F7" oninput="onBackgroundColorInput('light', this.value)" onchange="onBackgroundColorChange('light', this.value)" aria-label="淺色背景顏色">
-                                </label>
-                            </div>
-                            <div class="flex items-center justify-between">
-                                <span class="text-[13px] font-medium text-slate-600 dark:text-slate-300" data-i18n="darkBackground">深色模式</span>
-                                <label class="bg-color-picker" id="bg-dark-picker" aria-label="深色背景顏色">
-                                    <span id="bg-dark-preview" style="background-color: var(--app-bg-dark);"></span>
-                                    <input type="color" id="bg-dark-input" value="#000000" oninput="onBackgroundColorInput('dark', this.value)" onchange="onBackgroundColorChange('dark', this.value)" aria-label="深色背景顏色">
-                                </label>
-                            </div>
+                        <p id="accent-hex-error" class="accent-error" role="status" aria-live="polite"></p>
+                        <div class="accent-actions">
+                            <span class="accent-live-hint" data-i18n="accentLiveHint">變更即時預覽並儲存</span>
+                            <button type="button" id="accent-reset-btn" class="accent-reset-btn" onclick="resetAccentColor()" data-i18n="accentReset">回復預設</button>
                         </div>
                     </div>
                     <div class="flex items-center justify-between py-3 px-4 bg-white dark:bg-[#2C2C2E] rounded-[16px]">
@@ -983,6 +1550,16 @@
         let activeRouteId = null;
         let lastRenderMinute = -1;
         let renderStopGridTimer = null;
+        let stopGridAnim = null;
+        let activeStopPress = null;
+        let suppressStopClickUntil = 0;
+        let stopGridAutoScrollGuardUntil = 0;
+        let stopSectionHeader = null;
+        let stopSectionDivider = null;
+        const STOP_FAVORITE_LONG_PRESS_MS = 520;
+        const STOP_GRID_ANIM_MS = 480;
+        const STOP_GRID_MOVE_CANCEL_PX = 8;
+        const STOP_SECTION_ANIM_MS = 360;
         let lastUpdatedAt = null;
         const cardStates = new Map();
         const stopGridStates = new Map();
@@ -1010,11 +1587,19 @@
                 appearance: '外觀',
                 theme: '深色模式',
                 accentColor: '主題顏色',
-                accentColorDesc: '按鈕、選中車站及系統欄',
-                backgroundColor: '背景顏色',
-                backgroundColorDesc: '頁面底色（淺色／深色分開）',
-                lightBackground: '淺色背景',
-                darkBackground: '深色背景',
+                accentColorDesc: '按鈕、選中車站及重點文字',
+                accentPreview: '即時預覽',
+                previewStopName: '大學行政樓',
+                previewUnit: '分鐘',
+                previewButton: '定位最近車站',
+                accentCustom: '自訂顏色',
+                accentHexLabel: '十六進位色碼',
+                accentHexInvalid: '請輸入有效色碼，例如 #007AFF',
+                accentReset: '回復預設',
+                accentResetDone: '已回復預設顏色',
+                accentLiveHint: '變更即時預覽並儲存',
+                accentPresets: '預設主題色',
+                accentUsePreset: '使用',
                 favorites: '精選',
                 lang: '語言',
                 behavior: '行為',
@@ -1066,11 +1651,19 @@
                 appearance: 'Appearance',
                 theme: 'Dark Mode',
                 accentColor: 'Accent Color',
-                accentColorDesc: 'Buttons, selected stops & system bars',
-                backgroundColor: 'Background Color',
-                backgroundColorDesc: 'Page background (light / dark)',
-                lightBackground: 'Light background',
-                darkBackground: 'Dark background',
+                accentColorDesc: 'Buttons, selected stops & highlighted text',
+                accentPreview: 'Live Preview',
+                previewStopName: 'University Admin Building',
+                previewUnit: 'min',
+                previewButton: 'Nearest Stop',
+                accentCustom: 'Custom color',
+                accentHexLabel: 'Hex color',
+                accentHexInvalid: 'Enter a valid hex color, e.g. #007AFF',
+                accentReset: 'Reset to Default',
+                accentResetDone: 'Accent color reset',
+                accentLiveHint: 'Changes preview and save instantly',
+                accentPresets: 'Preset accent colors',
+                accentUsePreset: 'Use ',
                 favorites: 'Favorites',
                 lang: 'Language',
                 behavior: 'Behavior',
@@ -1166,8 +1759,6 @@
                     pastBusCount,
                     isTestTimeFixed,
                     accentColor,
-                    bgColorLight,
-                    bgColorDark,
                     favoriteStops
                 }));
             } catch (e) {
@@ -1195,100 +1786,170 @@
         ];
         let toastTimer = null;
 
+        function parseAccentHexInput(value, allowShort = true) {
+            if (typeof value !== 'string') return null;
+            let hex = value.trim();
+            if (hex.startsWith('#')) hex = hex.slice(1);
+            if (allowShort && /^[0-9a-f]{3}$/i.test(hex)) {
+                hex = hex.split('').map(c => c + c).join('');
+            }
+            return /^[0-9a-f]{6}$/i.test(hex) ? '#' + hex.toLowerCase() : null;
+        }
+
+        function isPartialHexInput(value) {
+            if (typeof value !== 'string') return false;
+            let hex = value.trim();
+            if (hex.startsWith('#')) hex = hex.slice(1);
+            return /^[0-9a-f]{0,6}$/i.test(hex);
+        }
+
+        function showAccentHexError(message) {
+            const field = document.getElementById('accent-hex-field');
+            const input = document.getElementById('accent-hex-input');
+            const error = document.getElementById('accent-hex-error');
+            if (field) field.classList.add('is-invalid');
+            if (input) input.setAttribute('aria-invalid', 'true');
+            if (error) error.textContent = message || t('accentHexInvalid');
+        }
+
+        function clearAccentHexError() {
+            const field = document.getElementById('accent-hex-field');
+            const input = document.getElementById('accent-hex-input');
+            const error = document.getElementById('accent-hex-error');
+            if (field) field.classList.remove('is-invalid');
+            if (input) input.setAttribute('aria-invalid', 'false');
+            if (error) error.textContent = '';
+        }
+
         function renderAccentSwatches() {
             const wrap = document.getElementById('accent-swatches');
             if (!wrap) return;
             wrap.innerHTML = ACCENT_PRESETS.map(p => {
                 const hex = p.hex.toLowerCase();
-                return `<button type="button" class="accent-swatch" data-accent-swatch="${hex}" style="background-color:${hex};color:${hex}" onclick="setAccentColor('${hex}')"></button>`;
+                return `<button type="button" class="accent-swatch" data-accent-swatch="${hex}" style="--swatch-color:${hex}" onclick="setAccentColor('${hex}')" aria-pressed="false"><span class="accent-swatch-circle" aria-hidden="true"></span></button>`;
             }).join('');
             updateAccentPickerUI();
         }
 
-        function updateAccentPickerUI() {
-            const input = document.getElementById('accent-color-input');
-            if (input && input.value !== accentColor) input.value = accentColor;
+        function updateAccentPickerUI(options = {}) {
+            const hexLower = accentColor.toLowerCase();
+            const colorInput = document.getElementById('accent-color-input');
+            if (colorInput) {
+                if (colorInput.value.toLowerCase() !== hexLower) colorInput.value = hexLower;
+                colorInput.setAttribute('aria-label', t('accentCustom'));
+            }
             const preview = document.getElementById('accent-color-preview');
-            if (preview) preview.style.backgroundColor = accentColor;
+            if (preview) preview.style.backgroundColor = 'var(--accent)';
 
+            const hexInput = document.getElementById('accent-hex-input');
+            if (hexInput) {
+                if (!options.skipHexInput) {
+                    const display = accentColor.toUpperCase();
+                    if (hexInput.value.toUpperCase() !== display) hexInput.value = display;
+                }
+                hexInput.setAttribute('aria-label', t('accentHexLabel'));
+                hexInput.placeholder = '#007AFF';
+            }
+            if (!options.keepError && !options.skipHexInput) clearAccentHexError();
+            const errorEl = document.getElementById('accent-hex-error');
+            if (errorEl && errorEl.textContent.trim()) errorEl.textContent = t('accentHexInvalid');
+
+            const swatchWrap = document.getElementById('accent-swatches');
+            if (swatchWrap) swatchWrap.setAttribute('aria-label', t('accentPresets'));
             document.querySelectorAll('[data-accent-swatch]').forEach(btn => {
                 const swatchColor = normalizeHexColor(btn.getAttribute('data-accent-swatch'));
-                const active = swatchColor === accentColor;
+                const active = swatchColor === hexLower;
                 btn.setAttribute('aria-pressed', String(active));
                 const preset = ACCENT_PRESETS.find(p => p.hex.toLowerCase() === swatchColor);
                 const name = preset ? (lang === 'zh' ? preset.zh : preset.en) : btn.getAttribute('data-accent-swatch');
-                btn.setAttribute('aria-label', (lang === 'zh' ? '使用' : 'Use ') + name);
+                btn.setAttribute('aria-label', t('accentUsePreset') + name);
                 btn.title = name;
             });
 
             const picker = document.getElementById('accent-picker-label');
             if (picker) {
-                const label = lang === 'zh' ? '自訂顏色' : 'Custom color';
+                const label = t('accentCustom');
                 picker.setAttribute('aria-label', label);
                 picker.title = label;
             }
+
+            const resetBtn = document.getElementById('accent-reset-btn');
+            if (resetBtn) resetBtn.disabled = hexLower === DEFAULT_ACCENT.toLowerCase();
+        }
+
+        function applyAccentColorChange(value, options = {}) {
+            const color = normalizeHexColor(value);
+            if (!color) return false;
+            if (color !== accentColor) {
+                accentColor = color;
+                applyAccentTheme();
+                refreshMapMarkerColors();
+                saveSettings();
+            }
+            if (!options.skipUI) {
+                updateAccentPickerUI({ skipHexInput: options.skipHexInput, keepError: options.keepError });
+            }
+            if (!options.skipHaptic && navigator.vibrate) navigator.vibrate(8);
+            return true;
         }
 
         function onAccentColorInput(value) {
-            const color = normalizeHexColor(value);
-            if (!color) return;
-            accentColor = color;
-            applyAccentTheme();
-            updateAccentPickerUI();
-            refreshMapMarkerColors();
+            clearAccentHexError();
+            applyAccentColorChange(value, { skipHaptic: true });
         }
 
         function onAccentColorChange(value) {
-            onAccentColorInput(value);
-            saveSettings();
+            clearAccentHexError();
+            applyAccentColorChange(value, { skipHaptic: true });
         }
 
         function setAccentColor(value) {
-            onAccentColorInput(value);
-            saveSettings();
-            if (navigator.vibrate) navigator.vibrate(8);
+            clearAccentHexError();
+            applyAccentColorChange(value);
         }
 
-        function updateBackgroundPickerUI() {
-            const lightInput = document.getElementById('bg-light-input');
-            if (lightInput && lightInput.value !== bgColorLight) lightInput.value = bgColorLight;
-            const darkInput = document.getElementById('bg-dark-input');
-            if (darkInput && darkInput.value !== bgColorDark) darkInput.value = bgColorDark;
-            const lightPreview = document.getElementById('bg-light-preview');
-            if (lightPreview) lightPreview.style.backgroundColor = bgColorLight;
-            const darkPreview = document.getElementById('bg-dark-preview');
-            if (darkPreview) darkPreview.style.backgroundColor = bgColorDark;
-
-            const lightLabel = lang === 'zh' ? '淺色背景顏色' : 'Light background color';
-            const darkLabel = lang === 'zh' ? '深色背景顏色' : 'Dark background color';
-            const lightPicker = document.getElementById('bg-light-picker');
-            if (lightPicker) {
-                lightPicker.setAttribute('aria-label', lightLabel);
-                lightPicker.title = lightLabel;
-            }
-            const darkPicker = document.getElementById('bg-dark-picker');
-            if (darkPicker) {
-                darkPicker.setAttribute('aria-label', darkLabel);
-                darkPicker.title = darkLabel;
+        function resetAccentColor() {
+            clearAccentHexError();
+            if (applyAccentColorChange(DEFAULT_ACCENT)) {
+                showToast(t('accentResetDone'));
             }
         }
 
-        function setBackgroundColor(mode, value, persist) {
-            const color = normalizeHexColor(value);
-            if (!color) return;
-            if (mode === 'dark') bgColorDark = color;
-            else bgColorLight = color;
-            applyBackgroundTheme();
-            updateBackgroundPickerUI();
-            if (persist) saveSettings();
+        function onAccentHexInput(value) {
+            const raw = value.trim();
+            if (raw === '' || isPartialHexInput(raw)) {
+                clearAccentHexError();
+                const color = parseAccentHexInput(raw, false);
+                if (color) {
+                    applyAccentColorChange(color, { skipHexInput: true, skipHaptic: true });
+                }
+                return;
+            }
+            showAccentHexError(t('accentHexInvalid'));
         }
 
-        function onBackgroundColorInput(mode, value) {
-            setBackgroundColor(mode, value, false);
+        function commitAccentHexInput() {
+            const input = document.getElementById('accent-hex-input');
+            if (!input) return false;
+            const color = parseAccentHexInput(input.value, true);
+            if (!color) {
+                showAccentHexError(t('accentHexInvalid'));
+                return false;
+            }
+            clearAccentHexError();
+            applyAccentColorChange(color, { skipHaptic: true });
+            return true;
         }
 
-        function onBackgroundColorChange(mode, value) {
-            setBackgroundColor(mode, value, true);
+        function onAccentHexBlur() {
+            commitAccentHexInput();
+        }
+
+        function onAccentHexKeydown(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                commitAccentHexInput();
+            }
         }
 
         function showToast(message) {
@@ -1300,24 +1961,43 @@
             toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
         }
 
-        function updateFavoriteStar(id) {
+        function updateFavoriteStar(id, options = {}) {
             const state = stopGridStates.get(id);
             if (!state || !state.favEl) return;
             const isFav = favoriteStops.includes(id);
             state.favEl.style.display = isFav ? 'inline-block' : 'none';
-            state.favEl.style.color = (currentStopId === id) ? '#ffffff' : 'var(--accent)';
+            state.favEl.style.color = (currentStopId === id) ? 'var(--accent-on)' : 'var(--accent-text)';
+            if (isFav && options.pop) {
+                state.favEl.classList.remove('is-popping');
+                void state.favEl.offsetWidth;
+                state.favEl.classList.add('is-popping');
+                state.favEl.addEventListener('animationend', () => {
+                    state.favEl.classList.remove('is-popping');
+                }, { once: true });
+            }
         }
 
-        function toggleFavoriteStop(id, deferRender = false) {
-            if (!id) return;
+        function commitFavoriteToggle(id) {
+            if (!id) return false;
             const wasFavorite = favoriteStops.includes(id);
             favoriteStops = wasFavorite ?
                 favoriteStops.filter(stopId => stopId !== id) :
                 [...favoriteStops, id];
             saveSettings();
-            updateFavoriteStar(id);
+            updateFavoriteStar(id, { pop: !wasFavorite });
             showToast(t(wasFavorite ? 'favoriteRemoved' : 'favoriteAdded'));
-            if (!deferRender) renderStopGrid();
+            return !wasFavorite;
+        }
+
+        function toggleFavoriteStop(id, deferRender = false) {
+            if (!id) return;
+            commitFavoriteToggle(id);
+            if (!deferRender) renderStopGrid({ animateFavoriteId: id });
+        }
+
+        function updateStopSectionLabels() {
+            const label = stopSectionHeader?.querySelector('[data-stop-section-label]');
+            if (label) label.textContent = t('favorites');
         }
 
         function updateI18n() {
@@ -1325,6 +2005,7 @@
                 const key = el.getAttribute('data-i18n');
                 if (i18n[lang]?.[key]) el.textContent = i18n[lang][key];
             });
+            updateStopSectionLabels();
         }
 
         function updateStopLabels() {
@@ -1519,25 +2200,68 @@
             return c;
         }
 
-        function createStopSectionHeader() {
-            const header = document.createElement('div');
-            header.className = 'stop-section-header';
-            header.innerHTML =
-                `<span style="color: var(--accent); font-size: 11px; line-height: 1;" aria-hidden="true">★</span><span>${t('favorites')}</span>`;
-            return header;
+        function createCubicBezierEase(x1, y1, x2, y2) {
+            const cx = 3 * x1;
+            const bx = 3 * (x2 - x1) - cx;
+            const ax = 1 - cx - bx;
+            const cy = 3 * y1;
+            const by = 3 * (y2 - y1) - cy;
+            const ay = 1 - cy - by;
+            const sampleX = t => ((ax * t + bx) * t + cx) * t;
+            const sampleY = t => ((ay * t + by) * t + cy) * t;
+            const sampleDX = t => (3 * ax * t + 2 * bx) * t + cx;
+            return function ease(x) {
+                if (x <= 0) return 0;
+                if (x >= 1) return 1;
+                let t = x;
+                for (let i = 0; i < 8; i++) {
+                    const diff = sampleX(t) - x;
+                    if (Math.abs(diff) < 1e-5) break;
+                    const d = sampleDX(t);
+                    if (Math.abs(d) < 1e-6) break;
+                    t -= diff / d;
+                }
+                t = Math.min(1, Math.max(0, t));
+                return sampleY(t);
+            };
+        }
+        const stopFlipEase = createCubicBezierEase(0.22, 1, 0.36, 1);
+
+        function prefersReducedMotion() {
+            return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         }
 
-        function createStopSectionDivider() {
-            const divider = document.createElement('div');
-            divider.className = 'stop-section-divider';
-            return divider;
+        function ensureStopSectionNodes() {
+            if (!stopSectionHeader) {
+                stopSectionHeader = document.createElement('div');
+                stopSectionHeader.className = 'stop-section-header';
+                stopSectionHeader.setAttribute('role', 'presentation');
+                stopSectionHeader.innerHTML =
+                    `<span class="stop-section-star" aria-hidden="true">★</span><span data-stop-section-label></span>`;
+            }
+            if (!stopSectionDivider) {
+                stopSectionDivider = document.createElement('div');
+                stopSectionDivider.className = 'stop-section-divider';
+                stopSectionDivider.setAttribute('role', 'presentation');
+                stopSectionDivider.setAttribute('aria-hidden', 'true');
+            }
+            updateStopSectionLabels();
         }
 
-        function renderStopGrid() {
+        function finishStopGridAnimation() {
+            if (!stopGridAnim) return;
+            const anim = stopGridAnim;
+            stopGridAnim = null;
+            anim.finish();
+        }
+
+        function renderStopGrid(options = {}) {
             const query = (document.getElementById('stop-search')?.value || '').toLowerCase();
             const container = document.getElementById('stop-grid');
             if (!container) return;
             if (window.innerWidth < 768 && !isStopListOpen) return;
+
+            finishStopGridAnimation();
 
             const safeArrivals = db.arrivals || [];
 
@@ -1585,38 +2309,66 @@
             });
 
             if (filteredStops.length === 0 && query !== "") {
-                container.innerHTML =
-                    `<div class="py-8 text-center text-slate-400 text-xs">${t('noStopsFound')}</div>`;
+                if (stopSectionHeader && stopSectionHeader.parentNode) stopSectionHeader.remove();
+                if (stopSectionDivider && stopSectionDivider.parentNode) stopSectionDivider.remove();
                 stopGridStates.clear();
+                const empty = document.createElement('div');
+                empty.className = 'py-8 text-center text-slate-400 text-xs';
+                empty.textContent = t('noStopsFound');
+                container.replaceChildren(empty);
                 return;
             }
 
+            ensureStopSectionNodes();
+
+            const isAnimated = !!options.animateFavoriteId && stopGridStates.size > 0;
+            const reduceMotion = prefersReducedMotion();
+            const oldScrollTop = container.scrollTop;
+            const oldContainerRect = container.getBoundingClientRect();
+            const oldItemTops = new Map();
+            if (isAnimated) {
+                for (const [id, state] of stopGridStates) {
+                    if (state.btn.parentNode === container) {
+                        oldItemTops.set(id, state.btn.getBoundingClientRect().top);
+                    }
+                }
+            }
+            const oldHeaderPresent = !!(stopSectionHeader && stopSectionHeader.parentNode === container);
+            const oldDividerPresent = !!(stopSectionDivider && stopSectionDivider.parentNode === container);
+            const captureGhostInfo = (el) => {
+                const rect = el.getBoundingClientRect();
+                return {
+                    top: rect.top - oldContainerRect.top + oldScrollTop,
+                    left: rect.left - oldContainerRect.left,
+                    width: rect.width,
+                    height: rect.height
+                };
+            };
+            const oldHeaderInfo = oldHeaderPresent ? captureGhostInfo(stopSectionHeader) : null;
+            const oldDividerInfo = oldDividerPresent ? captureGhostInfo(stopSectionDivider) : null;
+
             const newKeys = new Set();
             const frag = document.createDocumentFragment();
-            let addedFavoriteHeader = false;
-            let addedFavoriteDivider = false;
+            let headerPlaced = false;
+            let dividerPlaced = false;
             filteredStops.forEach(stop => {
                 newKeys.add(stop.id);
                 const isFavorite = favSet.has(stop.id);
-                if (isFavorite && !addedFavoriteHeader) {
-                    frag.appendChild(createStopSectionHeader());
-                    addedFavoriteHeader = true;
-                } else if (!isFavorite && addedFavoriteHeader && !addedFavoriteDivider) {
-                    frag.appendChild(createStopSectionDivider());
-                    addedFavoriteDivider = true;
+                if (isFavorite && !headerPlaced) {
+                    frag.appendChild(stopSectionHeader);
+                    headerPlaced = true;
+                } else if (!isFavorite && headerPlaced && !dividerPlaced) {
+                    frag.appendChild(stopSectionDivider);
+                    dividerPlaced = true;
                 }
                 const count = busCounts[stop.id] || 0;
                 const isSelected = currentStopId === stop.id;
                 const hasBuses = count > 0;
-                const badgeClass = count > 0 ?
-                    (isSelected ? 'bg-white/30 text-white' :
-                        'bg-apple-accent/10 text-apple-accent dark:bg-apple-accent/20') :
-                    'bg-slate-200/60 text-slate-400 dark:bg-slate-700/40 dark:text-slate-500';
                 const distLabel = stop.distance ?
                     `<span class="text-[10px] font-semibold opacity-50 tracking-tight">${stop.distance < 1 ? Math.round(stop.distance * 1000) + ' m' : stop.distance.toFixed(1) + ' km'}</span>` :
                     '';
                 const name = lang === 'zh' ? stop.name_zh : stop.name_en;
-                const data = { stop, count, isSelected, hasBuses, badgeClass, distLabel, name, isFavorite };
+                const data = { stop, count, isSelected, hasBuses, distLabel, name, isFavorite };
 
                 const existing = stopGridStates.get(stop.id);
                 if (existing) {
@@ -1637,94 +2389,291 @@
             }
 
             container.replaceChildren(frag);
+
+            const containerRect = container.getBoundingClientRect();
+            const scrollAtStart = container.scrollTop;
+            const moves = [];
+            let targetRect = null;
+            if (isAnimated) {
+                for (const [id, state] of stopGridStates) {
+                    if (state.btn.parentNode !== container) continue;
+                    const rect = state.btn.getBoundingClientRect();
+                    if (id === options.animateFavoriteId) targetRect = rect;
+                    if (!reduceMotion && oldItemTops.has(id)) {
+                        const delta = oldItemTops.get(id) - rect.top;
+                        if (Math.abs(delta) > 0.5) {
+                            moves.push({ id, btn: state.btn, delta });
+                        }
+                    }
+                }
+            }
+
+            let finalScrollTop = scrollAtStart;
+            if (targetRect) {
+                const viewTop = targetRect.top - containerRect.top;
+                const viewBottom = targetRect.bottom - containerRect.top;
+                const margin = 16;
+                if (viewTop < 12) {
+                    finalScrollTop = scrollAtStart + (viewTop - margin);
+                } else if (viewBottom > container.clientHeight - 12) {
+                    finalScrollTop = scrollAtStart + (viewBottom - container.clientHeight + margin);
+                }
+                const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+                finalScrollTop = Math.max(0, Math.min(maxScroll, Math.round(finalScrollTop)));
+            }
+
+            if (!isAnimated) return;
+
+            const anims = [];
+            const ghosts = [];
+            const animateEl = (el, keyframes, animOptions) => {
+                if (!el || typeof el.animate !== 'function') return null;
+                const anim = el.animate(keyframes, animOptions);
+                anims.push(anim);
+                return anim;
+            };
+            const appendGhost = (source, info, isDivider) => {
+                if (!source || !info) return null;
+                const ghost = source.cloneNode(true);
+                ghost.classList.add('stop-section-ghost');
+                ghost.removeAttribute('id');
+                ghost.style.position = 'absolute';
+                ghost.style.margin = '0';
+                ghost.style.top = `${info.top}px`;
+                ghost.style.left = `${info.left}px`;
+                ghost.style.width = `${info.width}px`;
+                ghost.style.height = `${info.height}px`;
+                ghost.style.zIndex = '2';
+                ghost.style.pointerEvents = 'none';
+                container.appendChild(ghost);
+                ghosts.push(ghost);
+                const duration = reduceMotion ? 120 : 260;
+                const frames = isDivider ? [
+                    { opacity: 1, transform: 'scaleX(1)' },
+                    { opacity: 0, transform: 'scaleX(0.55)' }
+                ] : [
+                    { opacity: 1, transform: 'translateY(0)' },
+                    { opacity: 0, transform: 'translateY(-4px)' }
+                ];
+                const anim = animateEl(ghost, frames, {
+                    duration,
+                    easing: 'cubic-bezier(0.4, 0, 1, 1)',
+                    fill: 'forwards'
+                });
+                if (!anim) ghost.remove();
+                return ghost;
+            };
+
+            if (!oldHeaderPresent && headerPlaced) {
+                const duration = reduceMotion ? 120 : STOP_SECTION_ANIM_MS;
+                const frames = reduceMotion ?
+                    [{ opacity: 0 }, { opacity: 1 }] :
+                    [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'translateY(0)' }];
+                animateEl(stopSectionHeader, frames, {
+                    duration,
+                    easing: reduceMotion ? 'ease-out' : 'cubic-bezier(0.22, 1, 0.36, 1)',
+                    fill: 'backwards'
+                });
+            } else if (oldHeaderPresent && !headerPlaced && oldHeaderInfo) {
+                appendGhost(stopSectionHeader, oldHeaderInfo, false);
+            }
+
+            if (!oldDividerPresent && dividerPlaced) {
+                const duration = reduceMotion ? 120 : STOP_SECTION_ANIM_MS;
+                const frames = reduceMotion ?
+                    [{ opacity: 0 }, { opacity: 1 }] :
+                    [{ opacity: 0, transform: 'scaleX(0.4)' }, { opacity: 1, transform: 'scaleX(1)' }];
+                animateEl(stopSectionDivider, frames, {
+                    duration,
+                    easing: reduceMotion ? 'ease-out' : 'cubic-bezier(0.22, 1, 0.36, 1)',
+                    fill: 'backwards'
+                });
+            } else if (oldDividerPresent && !dividerPlaced && oldDividerInfo) {
+                appendGhost(stopSectionDivider, oldDividerInfo, true);
+            }
+
+            if (reduceMotion) {
+                container.scrollTop = finalScrollTop;
+                if (scrollAtStart !== finalScrollTop) stopGridAutoScrollGuardUntil = performance.now() + 160;
+                if (!anims.length && !ghosts.length) return;
+                let settled = false;
+                let settleTimer = null;
+                const handle = { finish: null };
+                handle.finish = () => {
+                    if (settled) return;
+                    settled = true;
+                    if (settleTimer) clearTimeout(settleTimer);
+                    if (stopGridAnim === handle) stopGridAnim = null;
+                    anims.forEach(a => {
+                        try { a.cancel(); } catch (e) {}
+                    });
+                    ghosts.forEach(g => g.remove());
+                };
+                stopGridAnim = handle;
+                settleTimer = setTimeout(() => {
+                    if (stopGridAnim === handle) handle.finish();
+                }, 160);
+                return;
+            }
+
+            moves.forEach((move) => {
+                move.btn.classList.add('is-flipping');
+                if (move.id === options.animateFavoriteId) move.btn.classList.add('is-flip-target');
+                move.baseTransform = move.btn.classList.contains('is-selected') ? ' scale(1.02)' : '';
+                move.btn.style.transform = `translate3d(0, ${move.delta}px, 0)${move.baseTransform}`;
+            });
+            container.scrollTop = scrollAtStart;
+            const scrollDelta = finalScrollTop - scrollAtStart;
+            if (scrollDelta !== 0) stopGridAutoScrollGuardUntil = performance.now() + 160;
+
+            let rafId = null;
+            let settled = false;
+            const handle = { finish: null };
+            handle.finish = () => {
+                if (settled) return;
+                settled = true;
+                if (rafId) cancelAnimationFrame(rafId);
+                if (stopGridAnim === handle) stopGridAnim = null;
+                container.scrollTop = finalScrollTop;
+                stopGridAutoScrollGuardUntil = performance.now() + 160;
+                if (moves.length) {
+                    moves.forEach((move) => {
+                        move.btn.style.transition = 'none';
+                        move.btn.style.transform = '';
+                        move.btn.classList.remove('is-flipping', 'is-flip-target');
+                    });
+                    void container.offsetHeight;
+                    moves.forEach((move) => {
+                        move.btn.style.transition = '';
+                    });
+                }
+                anims.forEach(a => {
+                    try { a.cancel(); } catch (e) {}
+                });
+                ghosts.forEach(g => g.remove());
+            };
+            stopGridAnim = handle;
+            if (!moves.length && scrollDelta === 0 && !anims.length && !ghosts.length) {
+                handle.finish();
+                return;
+            }
+            const startTime = performance.now();
+            const step = (now) => {
+                if (settled) return;
+                const progress = Math.min(1, (now - startTime) / STOP_GRID_ANIM_MS);
+                const eased = stopFlipEase(progress);
+                const remaining = 1 - eased;
+                if (scrollDelta !== 0) {
+                    container.scrollTop = scrollAtStart + scrollDelta * eased;
+                }
+                moves.forEach((move) => {
+                    const y = move.delta * remaining;
+                    move.btn.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)${move.baseTransform}`;
+                });
+                if (progress < 1) rafId = requestAnimationFrame(step);
+                else handle.finish();
+            };
+            rafId = requestAnimationFrame(step);
+        }
+
+        function endActiveStopPress(press) {
+            if (!press || activeStopPress !== press) return;
+            activeStopPress = null;
+            if (press.timer) {
+                clearTimeout(press.timer);
+                press.timer = null;
+            }
+            press.btn.classList.remove('is-pressing');
+            if (press.triggered) {
+                suppressStopClickUntil = Math.max(suppressStopClickUntil, performance.now() + 700);
+                renderStopGrid({ animateFavoriteId: press.stopId });
+            }
+        }
+
+        function clearActiveStopPressWithoutRender() {
+            const press = activeStopPress;
+            if (!press) return;
+            activeStopPress = null;
+            if (press.timer) clearTimeout(press.timer);
+            press.btn.classList.remove('is-pressing');
         }
 
         function createStopItem(data) {
-            const { stop, count, isSelected, hasBuses, badgeClass, distLabel, name, isFavorite } = data;
+            const { stop, count, isSelected, hasBuses, distLabel, name, isFavorite } = data;
             const btn = document.createElement('button');
+            btn.type = 'button';
             btn.setAttribute('data-stop-id', stop.id);
             btn.setAttribute('role', 'option');
             btn.setAttribute('aria-selected', String(isSelected));
-            btn.className = `w-full px-5 py-3 rounded-[16px] text-[15px] font-semibold text-left transition-[background-color,color,box-shadow,transform] flex items-center justify-between group ${isSelected ? 'bg-apple-accent text-white shadow-lg scale-[1.02] hover:brightness-110' : (hasBuses ? 'text-slate-900 dark:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06]' : 'text-slate-400 dark:text-slate-600 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')} mb-1`;
+            btn.setAttribute('draggable', 'false');
+            btn.className = 'stop-item';
+            btn.classList.toggle('is-selected', isSelected);
+            btn.classList.toggle('is-dim', !isSelected && !hasBuses);
             btn.innerHTML = `
                 <div class="flex flex-col truncate pr-2 min-w-0">
-                    <span data-stop-name class="truncate leading-tight">${name}</span>
+                    <span data-stop-name class="truncate leading-tight"></span>
                     <div data-stop-dist class="mt-0.5">${distLabel}</div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                    <span data-stop-fav class="text-[13px] leading-none" style="display:${isFavorite ? 'inline-block' : 'none'};color:${isSelected ? '#ffffff' : 'var(--accent)'}" aria-hidden="true">★</span>
-                    <span data-stop-badge class="shrink-0 font-mono text-[10px] px-2 py-0.5 rounded-full transition-colors ${badgeClass}">${count}</span>
+                    <span data-stop-fav class="text-[13px] leading-none" style="display:${isFavorite ? 'inline-block' : 'none'};color:${isSelected ? 'var(--accent-on)' : 'var(--accent-text)'}" aria-hidden="true">★</span>
+                    <span data-stop-badge class="stop-badge ${count > 0 ? 'is-count' : 'is-zero'}">${count}</span>
                 </div>`;
 
             const nameEl = btn.querySelector('[data-stop-name]');
             const distEl = btn.querySelector('[data-stop-dist]');
             const badgeEl = btn.querySelector('[data-stop-badge]');
             const favEl = btn.querySelector('[data-stop-fav]');
+            nameEl.textContent = name;
             attachStopInteractions(btn);
             return {
                 btn, nameEl, distEl, badgeEl, favEl,
-                lastName: name, lastDist: distLabel, lastBadge: badgeClass, lastClassName: btn.className, lastCount: count
+                lastName: name, lastDist: distLabel, lastCount: count
             };
         }
 
         function attachStopInteractions(btn) {
-            let timer = null;
-            let startX = 0;
-            let startY = 0;
-            let favoritedDuringPress = false;
-
-            const clearTimer = () => {
-                if (timer) {
-                    clearTimeout(timer);
-                    timer = null;
-                }
-            };
-            const finishInteraction = () => {
-                clearTimer();
-                if (favoritedDuringPress) {
-                    favoritedDuringPress = false;
-                    setTimeout(() => {
-                        btn._suppressClick = false;
-                        renderStopGrid();
-                    }, 350);
-                }
-            };
-
             btn.addEventListener('pointerdown', (e) => {
                 if (e.pointerType === 'mouse' && e.button !== 0) return;
-                favoritedDuringPress = false;
-                startX = e.clientX;
-                startY = e.clientY;
-                clearTimer();
-                timer = setTimeout(() => {
-                    timer = null;
-                    favoritedDuringPress = true;
-                    btn._suppressClick = true;
-                    if (navigator.vibrate) navigator.vibrate(20);
-                    toggleFavoriteStop(btn.getAttribute('data-stop-id'), true);
-                }, 550);
+                if (activeStopPress) endActiveStopPress(activeStopPress);
+                finishStopGridAnimation();
+                const stopId = btn.getAttribute('data-stop-id');
+                if (!stopId) return;
+                const press = {
+                    pointerId: e.pointerId,
+                    stopId,
+                    btn,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    triggered: false,
+                    timer: null
+                };
+                activeStopPress = press;
+                btn.classList.add('is-pressing');
+                press.timer = setTimeout(() => {
+                    if (activeStopPress !== press) return;
+                    press.timer = null;
+                    press.triggered = true;
+                    suppressStopClickUntil = Math.max(suppressStopClickUntil, performance.now() + 900);
+                    if (navigator.vibrate) navigator.vibrate(10);
+                    commitFavoriteToggle(press.stopId);
+                }, STOP_FAVORITE_LONG_PRESS_MS);
             });
 
-            btn.addEventListener('pointermove', (e) => {
-                if (timer && (Math.abs(e.clientX - startX) > 8 || Math.abs(e.clientY - startY) > 8)) {
-                    clearTimer();
-                }
+            btn.addEventListener('pointerleave', (e) => {
+                const press = activeStopPress;
+                if (!press || press.btn !== btn || press.triggered) return;
+                if (e.pointerType === 'mouse') endActiveStopPress(press);
             });
-            btn.addEventListener('pointerup', finishInteraction);
-            btn.addEventListener('pointercancel', finishInteraction);
-            btn.addEventListener('pointerleave', clearTimer);
+
             btn.addEventListener('contextmenu', (e) => {
-                if (favoritedDuringPress) e.preventDefault();
+                e.preventDefault();
+                e.stopPropagation();
             });
+
             btn.addEventListener('click', (e) => {
-                if (btn._suppressClick) {
+                if (performance.now() < suppressStopClickUntil) {
                     e.preventDefault();
                     e.stopPropagation();
-                    btn._suppressClick = false;
-                    if (favoritedDuringPress) {
-                        favoritedDuringPress = false;
-                        renderStopGrid();
-                    }
                     return;
                 }
                 setStop(btn.getAttribute('data-stop-id'), true);
@@ -1732,7 +2681,7 @@
         }
 
         function updateStopItem(state, data) {
-            const { count, isSelected, hasBuses, badgeClass, distLabel, name, isFavorite } = data;
+            const { count, isSelected, hasBuses, distLabel, name, isFavorite } = data;
 
             if (name !== state.lastName) {
                 state.nameEl.textContent = name;
@@ -1746,18 +2695,13 @@
                 state.badgeEl.textContent = String(count);
                 state.lastCount = count;
             }
-            if (badgeClass !== state.lastBadge) {
-                state.badgeEl.className = `shrink-0 font-mono text-[10px] px-2 py-0.5 rounded-full transition-colors ${badgeClass}`;
-                state.lastBadge = badgeClass;
-            }
+            state.badgeEl.classList.toggle('is-count', count > 0);
+            state.badgeEl.classList.toggle('is-zero', count === 0);
+            state.btn.classList.toggle('is-selected', isSelected);
+            state.btn.classList.toggle('is-dim', !isSelected && !hasBuses);
             if (state.favEl) {
                 state.favEl.style.display = isFavorite ? 'inline-block' : 'none';
-                state.favEl.style.color = isSelected ? '#ffffff' : 'var(--accent)';
-            }
-            const newClassName = `w-full px-5 py-3 rounded-[16px] text-[15px] font-semibold text-left transition-[background-color,color,box-shadow,transform] flex items-center justify-between group ${isSelected ? 'bg-apple-accent text-white shadow-lg scale-[1.02] hover:brightness-110' : (hasBuses ? 'text-slate-900 dark:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06]' : 'text-slate-400 dark:text-slate-600 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')} mb-1`;
-            if (newClassName !== state.lastClassName) {
-                state.btn.className = newClassName;
-                state.lastClassName = newClassName;
+                state.favEl.style.color = isSelected ? 'var(--accent-on)' : 'var(--accent-text)';
             }
             if (state.btn.getAttribute('aria-selected') !== String(isSelected)) {
                 state.btn.setAttribute('aria-selected', String(isSelected));
@@ -2218,6 +3162,8 @@
                 document.body.classList.add('modal-open');
                 if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'true');
             } else {
+                clearActiveStopPressWithoutRender();
+                finishStopGridAnimation();
                 container.classList.remove('visible');
                 document.body.classList.remove('modal-open');
                 if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'false');
@@ -2385,7 +3331,6 @@
             updateToggleButton('past-buses-btn', 'past-buses-knob', showPastBuses);
             updateToggleButton('dev-mode-btn', 'dev-mode-knob', isDevMode);
             updateAccentPickerUI();
-            updateBackgroundPickerUI();
             renderCacheStatus();
 
             const countRow = document.getElementById('past-buses-count-row');
@@ -2451,8 +3396,8 @@
             isDark = !isDark;
             const root = document.documentElement;
             root.classList.add('theme-transition');
-            root.classList.toggle('dark', isDark);
-            applyBackgroundTheme();
+            applySystemTheme();
+            refreshMapMarkerColors();
             updateThemeIcon();
             saveSettings();
             updateSettingsUI();
@@ -2697,7 +3642,7 @@
         }
 
         function getColorByCount(count, isSelected) {
-            if (isSelected) return accentColor;
+            if (isSelected) return accentTextColor;
             if (count >= 3) return '#34C759';
             if (count >= 1) return '#FF9500';
             return '#8E8E93';
@@ -2983,13 +3928,50 @@
             updateClock();
             renderModeSelector();
             renderAccentSwatches();
-            updateBackgroundPickerUI();
             loadData();
             setTimeout(tick, 1000 - (Date.now() % 1000));
             initBottomSheet('stop-list-sheet', 'stop-list-handle', () => toggleStopList(false));
             initBottomSheet('route-modal-card', 'route-modal-card', () => closeRouteModal());
             renderCacheStatus();
             watchInstall();
+            const stopGridEl = document.getElementById('stop-grid');
+            if (stopGridEl) {
+                stopGridEl.addEventListener('wheel', finishStopGridAnimation, { passive: true });
+                stopGridEl.addEventListener('touchstart', finishStopGridAnimation, { passive: true });
+                stopGridEl.addEventListener('pointerdown', (e) => {
+                    if (e.target === stopGridEl) finishStopGridAnimation();
+                }, { passive: true });
+                stopGridEl.addEventListener('scroll', () => {
+                    if (activeStopPress && !activeStopPress.triggered &&
+                        performance.now() > stopGridAutoScrollGuardUntil) {
+                        endActiveStopPress(activeStopPress);
+                    }
+                }, { passive: true });
+            }
+            window.addEventListener('pointermove', (e) => {
+                const press = activeStopPress;
+                if (!press || press.triggered) return;
+                if (e.pointerId !== undefined && e.pointerId !== press.pointerId) return;
+                if (Math.abs(e.clientX - press.startX) > STOP_GRID_MOVE_CANCEL_PX ||
+                    Math.abs(e.clientY - press.startY) > STOP_GRID_MOVE_CANCEL_PX) {
+                    endActiveStopPress(press);
+                }
+            }, { passive: true });
+            window.addEventListener('pointerup', (e) => {
+                const press = activeStopPress;
+                if (!press) return;
+                if (e.pointerId !== undefined && e.pointerId !== press.pointerId) return;
+                endActiveStopPress(press);
+            }, { passive: true });
+            window.addEventListener('pointercancel', (e) => {
+                const press = activeStopPress;
+                if (!press) return;
+                if (e.pointerId !== undefined && e.pointerId !== press.pointerId) return;
+                endActiveStopPress(press);
+            }, { passive: true });
+            window.addEventListener('blur', () => {
+                if (activeStopPress) endActiveStopPress(activeStopPress);
+            });
             window.addEventListener('resize', () => {
                 if (window.innerWidth >= 768 && isStopListOpen) toggleStopList(false);
             });
@@ -3005,12 +3987,12 @@
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.getRegistrations().then(regs => {
                 regs.forEach(r => {
-                    if (!r.active || new URL(r.active.scriptURL).search !== '?v=4') {
+                    if (!r.active || new URL(r.active.scriptURL).search !== '?v=5') {
                         r.unregister();
                     }
                 });
             });
-            navigator.serviceWorker.register('sw.js?v=4');
+            navigator.serviceWorker.register('sw.js?v=5');
         }
     </script>
 </body>
